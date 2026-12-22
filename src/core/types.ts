@@ -215,6 +215,12 @@ export interface BoatConfig {
   cleats: { id: string; pos: Vec2 }[];
   /** Default fender positions, body frame. */
   fenders: Vec2[];
+  /** Crew available for line handling, excluding the helm. Default 2. */
+  crew?: number;
+  /** Dock-line axial stiffness EA (N per unit strain). Default 1.2e5 (12–14 mm nylon). */
+  lineStiffness?: number;
+  /** Dock-line breaking load, N. Default 30 kN. */
+  lineBreakingLoad?: number;
 }
 
 // ───────────────────────── Environment ─────────────────────────
