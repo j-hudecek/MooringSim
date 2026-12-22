@@ -302,7 +302,17 @@ export interface MooredBoat {
   pos: Vec2;
   heading: number;
   color?: string;
+  /** Hull length overall (m), excluding bowsprit/davits. If absent, renderers use `scale`. */
+  loa?: number;
+  /** Hull beam (m). */
+  beam?: number;
+  /** Protrusion beyond the stem (bowsprit, anchor roller), m. */
+  bowsprit?: number;
+  /** Protrusion beyond the transom (davits, dinghy, swim platform), m. */
+  davits?: number;
 }
+
+export type BerthKind = 'alongside' | 'finger' | 'box' | 'tHead' | 'buoy';
 
 export interface Berth {
   id: string;
@@ -314,6 +324,15 @@ export interface Berth {
   /** Which side faces the pontoon/quay, if alongside. */
   side?: 'port' | 'starboard';
   occupied: boolean;
+  kind?: BerthKind;
+  /**
+   * Usable berth length/width (m): the largest hull (LOA × beam) that fits in `zone`.
+   * Convention used by the maps stream: `zone` is the full footprint the hull must lie inside.
+   */
+  length?: number;
+  width?: number;
+  /** Clear-water staging pose in front of the berth (start of the final manoeuvre). */
+  approach?: { pos: Vec2; heading: number };
 }
 
 /** Declarative description of current; environment stream interprets it. */
@@ -353,4 +372,10 @@ export interface MapData {
   start: { pos: Vec2; heading: number; speed: number };
   targetBerthId?: string;
   timeLimit?: number;
+  /** Mooring buoys (soft colliders / pick-up points). */
+  buoys?: { pos: Vec2; radius: number }[];
+  /** Player boat config id the scenario is designed for (e.g. 'yacht32'). */
+  boatId?: string;
+  /** Short scenario briefing for the UI. */
+  description?: string;
 }
