@@ -62,34 +62,6 @@ export class CurrentParticles {
 }
 
 /**
- * Optional gust-patch shape the environment stream may expose (feature-detected):
- * `env.gustPatches?.(t, bounds)` → { pos, axis, radiusAlong, radiusCross, strength (±) }.
- * Older/simpler shapes ({ center, radius }) are tolerated too.
- */
-interface GustPatchLike {
-  pos?: Vec2;
-  center?: Vec2;
-  axis?: Vec2 | number;
-  radiusAlong?: number;
-  radiusCross?: number;
-  radius?: number;
-  strength?: number;
-}
-
-function readGustPatches(env: Environment, t: number, bounds: { min: Vec2; max: Vec2 }): GustPatchLike[] {
-  const g = (env as unknown as { gustPatches?: unknown }).gustPatches;
-  let list: unknown = g;
-  if (typeof g === 'function') {
-    try {
-      list = (g as (t: number, b: { min: Vec2; max: Vec2 }) => unknown).call(env, t, bounds);
-    } catch {
-      list = [];
-    }
-  }
-  return Array.isArray(list) ? (list as GustPatchLike[]) : [];
-}
-
-/**
  * Wind on the water: a darkening tint proportional to local wind speed (so gusts
  * read as darker patches moving downwind) plus short ripple streaks across the wind.
  */
@@ -140,12 +112,11 @@ export class WindRipples {
 
   /** World-space ripples and optional gust patches. */
   draw(ctx: CanvasRenderingContext2D, env: Environment, t: number, px: number, bounds: { min: Vec2; max: Vec2 }): void {
-    for (const g of readGustPatches(env, t, bounds)) {
-      const c = g.pos ?? g.center;
-      const ra = g.radiusAlong ?? g.radius, rc = g.radiusCross ?? g.radius;
-      if (!c || !ra || !rc) continue;
-      const ang = typeof g.axis === 'number' ? g.axis : g.axis ? Math.atan2(g.axis.y, g.axis.x) : 0;
-      const st = g.strength ?? 0.5;
+    for (const g of env.gustPatches?.(t, bounds) ?? []) {
+      const c = g.pos, ra = g.radiusAlong, rc = g.radiusCross;
+      if (!(ra > 0 && rc > 0)) continue;
+      const ang = g.axis;
+      const st = g.strength;
       // Gusts darken the water, lulls lighten it. Gaussian radii are 1/e, so draw to ~2r.
       const a = Math.min(0.35, Math.abs(st) * 0.5);
       const rgb = st >= 0 ? '4,22,38' : '120,170,190';
