@@ -2,6 +2,8 @@
 
 A browser simulator for close-quarters boat handling: bring a 32, 52 or 80 ft yacht alongside a river quay, into a marina box or onto a mooring buoy, in wind and current, and get the lines ashore.
 
+**Play it: https://j-hudecek.github.io/MooringSim/**
+
 ![MooringSim demo: wind, bow thruster, transit mark, prop walk, lines and crew, scoring, collisions](docs/mooringsim-demo.gif)
 
 Full-quality version: [docs/mooringsim-demo.mp4](docs/mooringsim-demo.mp4) (1280×720, 2.4 MB)
@@ -40,6 +42,8 @@ npm run dev        # Vite dev server on http://localhost:5173
 npm test           # headless physics and game tests (Vitest)
 npm run build      # typecheck + production build
 ```
+
+Every push to `main` is tested, built and published to GitHub Pages by [.github/workflows/pages.yml](.github/workflows/pages.yml).
 
 Add `?dev` to the URL for the force overlay with the prop handedness revealed (Tab) and a console hook.
 
