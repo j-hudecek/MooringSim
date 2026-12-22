@@ -148,6 +148,12 @@ export interface WindageConfig {
   frontArea: number;
   /** Body x of the windage centre of effort in beam wind, m (positive = forward of midships). */
   ceX: number;
+  /** Lateral drag coefficient in pure beam wind (Blendermann C_DL). Default ~0.95. */
+  cdLateral?: number;
+  /** Longitudinal drag coefficient in head wind (C_DT). Default ~0.7. */
+  cdFront?: number;
+  /** How far the CE moves fore (head wind) / aft (stern wind) of ceX, as a fraction of LOA. Default ~0.15. */
+  ceShift?: number;
 }
 
 /** Hull resistance / cross-flow tuning (PLAN.md §3.3). All optional; models supply defaults. */
@@ -225,6 +231,26 @@ export interface Environment {
   waterDensity: number;
   /** Advance internal stochastic state (gusts) by dt. Optional. */
   step?(dt: number): void;
+  /**
+   * Gust (strength > 0) and lull (strength < 0) patches at time t, for rendering.
+   * If region is given, only patches overlapping it are returned. Optional.
+   */
+  gustPatches?(t: number, region?: { min: Vec2; max: Vec2 }): GustPatch[];
+}
+
+/** A travelling patch of stronger (gust) or weaker (lull) wind. Elliptical, long axis along `axis`. */
+export interface GustPatch {
+  /** Centre, world m. */
+  pos: Vec2;
+  /** Direction of the long axis (= direction the patch travels), rad CCW from +x. */
+  axis: number;
+  /** Gaussian 1/e radii along and across the axis, m. */
+  radiusAlong: number;
+  radiusCross: number;
+  /** Relative wind-speed change at the centre right now, e.g. +0.25 = 25% stronger. */
+  strength: number;
+  /** Drift velocity over ground, m/s. */
+  velocity: Vec2;
 }
 
 // ───────────────────────── Forces ─────────────────────────
@@ -292,7 +318,8 @@ export interface Berth {
 
 /** Declarative description of current; environment stream interprets it. */
 export type CurrentSpec =
-  | { kind: 'uniform'; velocity: Vec2; tidalPeriod?: number; tidalAmplitude?: number }
+  /** velocity(t) = velocity · (1 + tidalAmplitude · sin(2π t / tidalPeriod + tidalPhase)); amplitude > 1 reverses (ebb/flood). */
+  | { kind: 'uniform'; velocity: Vec2; tidalPeriod?: number; tidalAmplitude?: number; tidalPhase?: number }
   | { kind: 'river'; centreline: Vec2[]; halfWidth: number; maxSpeed: number; profileExponent?: number }
   | { kind: 'composite'; parts: CurrentSpec[] };
 
@@ -304,6 +331,8 @@ export interface WindSpec {
   gustiness: number; // 0..1
   /** Polygons that shelter downwind (buildings, sheds). */
   shelters?: Polygon[];
+  /** Typical height of the shelters, m (sets wake length ≈ 8–10 × height). Default 8. */
+  shelterHeight?: number;
 }
 
 export interface MapData {
