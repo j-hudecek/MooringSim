@@ -12,8 +12,13 @@ import { createWorld, initialBoatState, sumForces } from '../../src/physics/worl
 import { DEG, KNOT, bollardThrust, fullPowerThrust, headingTracker, run, world } from './helpers';
 
 const all = Object.values(boats);
+// The air moves with the water, so a drifting boat sees zero relative velocity in both
+// fluids once real windage lands (PLAN §8: no force at zero relative velocity).
 const uniformCurrent = (x: number, y: number) =>
-  createEnvironment({ current: { kind: 'uniform', velocity: { x, y } }, wind: { fromDirection: 0, speed: 0, gustiness: 0 } });
+  createEnvironment({
+    current: { kind: 'uniform', velocity: { x, y } },
+    wind: { fromDirection: Math.atan2(-y, -x), speed: Math.hypot(x, y), gustiness: 0 },
+  });
 
 describe('max speed under power (full-power test thrust)', () => {
   const bands: Record<string, [number, number]> = { yacht32: [6, 7.5], yacht52: [7.8, 9.5], yacht80: [9, 11] };
