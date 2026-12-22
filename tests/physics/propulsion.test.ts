@@ -122,6 +122,28 @@ describe('thrust', () => {
   });
 });
 
+describe('calm-water top speed with the real propulsion (PLAN §8, ±5%)', () => {
+  const targetKn: Record<string, number> = { yacht32: 6.5, yacht52: 8.5, yacht80: 10 };
+  it.each(Object.values(boats).map((c) => [c.id, c] as const))('%s', (_id, cfg) => {
+    const w = createWorld(cfg, calmEnvironment());
+    w.controls.lever = 1;
+    for (let i = 0; i < 120 * 240; i++) stepWorld(w);
+    const kn = w.boat.u / KNOT;
+    const target = targetKn[cfg.id]!;
+    expect(kn).toBeGreaterThan(0.95 * target);
+    expect(kn).toBeLessThan(1.05 * target);
+  });
+
+  it('bollard pull is plausible for the installed power (~0.06–0.12 kN/hp)', () => {
+    const hp: Record<string, number> = { yacht32: 20, yacht52: 110, yacht80: 250 };
+    for (const cfg of Object.values(boats)) {
+      const kNperHp = propellerThrust(cfg, RHO_WATER, cfg.engine.maxRps, 0).thrust / 1000 / hp[cfg.id]!;
+      expect(kNperHp).toBeGreaterThan(0.06);
+      expect(kNperHp).toBeLessThan(0.12);
+    }
+  });
+});
+
 describe('prop walk', () => {
   it('RH astern at rest kicks the stern to port; LH to starboard', () => {
     for (const base of Object.values(boats)) {
