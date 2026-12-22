@@ -71,6 +71,10 @@ export interface FoilConfig {
   aspectRatio: number;
   /** Stall angle, rad. */
   stallAngle: number;
+  /** Effective/geometric aspect-ratio multiplier from the hull acting as an end plate. Default 2 (keel), ~1.5 for a spade rudder. */
+  endPlateFactor?: number;
+  /** Profile (skin-friction + form) drag coefficient on planform area. Default 0.012. */
+  profileDrag?: number;
 }
 
 export interface RudderConfig extends FoilConfig {
@@ -82,6 +86,8 @@ export interface RudderConfig extends FoilConfig {
   washFraction: number;
   /** Lift-slope multiplier when flow arrives from the trailing edge (astern), ~0.5. */
   reverseEffectiveness: number;
+  /** Stall angle multiplier when flow arrives from the trailing edge (astern). Default 0.6. */
+  reverseStallFactor?: number;
 }
 
 export interface EngineConfig {
@@ -144,6 +150,26 @@ export interface WindageConfig {
   ceX: number;
 }
 
+/** Hull resistance / cross-flow tuning (PLAN.md §3.3). All optional; models supply defaults. */
+export interface HullHydroConfig {
+  /** Cross-flow drag coefficient C_D,cross for the strips. Default 1.0. */
+  crossFlowCd?: number;
+  /** Canoe-body wetted area, m². Default 2.6·sqrt(∇·LWL). */
+  wettedArea?: number;
+  /** ITTC-57 form factor (1 + k). Default 1.25. */
+  formFactor?: number;
+  /** Residuary (wave) resistance R_w = cw · W · Fn⁶, W = weight. Default 5. */
+  waveCoeff?: number;
+  /** Surge resistance multiplier going astern (transom first). Default 1.3. */
+  asternFactor?: number;
+  /** Speed (m/s) below which damping turns linear instead of quadratic, so creeping motion dies out. Default 0.03. */
+  lowSpeedDamping?: number;
+  /** Linear canoe-body yaw-damping derivative N_r′ (on ½ρL⁴U), negative. Default from Clarke (1982). */
+  yawDampingNr?: number;
+  /** Linear canoe-body sway-lift derivative Y_v′ (on ½ρL²U), negative. Default from Clarke (1982). */
+  swayLiftYv?: number;
+}
+
 /** One longitudinal hull strip for strip theory. */
 export interface HullStrip {
   /** Body x of strip centre, m. */
@@ -170,6 +196,8 @@ export interface BoatConfig {
   /** Hull outline in body frame (closed polygon, CCW), m. Used for rendering + collision. */
   outline: Vec2[];
   strips: HullStrip[];
+  /** Hull resistance / cross-flow tuning. */
+  hydro?: HullHydroConfig;
   keel: FoilConfig;
   rudder: RudderConfig;
   engine: EngineConfig;
