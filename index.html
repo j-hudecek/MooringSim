@@ -2,17 +2,48 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
     <title>SailSim</title>
     <style>
-      html, body { margin: 0; height: 100%; background: #0b2a3a; overflow: hidden; font-family: system-ui, sans-serif; }
-      #view { display: block; width: 100vw; height: 100vh; }
-      #hud { position: fixed; top: 8px; left: 8px; color: #e8f4f8; font: 13px/1.4 ui-monospace, monospace; white-space: pre; pointer-events: none; }
+      html, body { margin: 0; height: 100%; background: #0b2a3a; overflow: hidden; font-family: system-ui, sans-serif; color: #e8f4f8; }
+      #app { position: fixed; inset: 0; }
+      #view { display: block; width: 100vw; height: 100vh; touch-action: none; cursor: grab; }
+      #view:active { cursor: grabbing; }
+
+      .menu { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(5, 20, 30, 0.6); backdrop-filter: blur(3px); z-index: 10; }
+      .menu-card { background: #0f2f40; border: 1px solid #2b5870; border-radius: 12px; padding: 22px 26px; width: min(440px, 90vw); box-shadow: 0 10px 40px rgba(0,0,0,0.5); }
+      .menu-card h1 { margin: 0; font-size: 26px; letter-spacing: 0.04em; }
+      .menu-card .sub { margin: 2px 0 16px; opacity: 0.7; font-size: 13px; }
+      .menu-card label { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 10px 0; font-size: 14px; }
+      .menu-card label.check { justify-content: flex-start; }
+      .menu-card select, .menu-card input:not([type=checkbox]) { flex: 1; max-width: 260px; background: #082231; color: inherit; border: 1px solid #2b5870; border-radius: 6px; padding: 6px 8px; font: inherit; }
+      .seed-row { display: flex; gap: 6px; flex: 1; max-width: 260px; }
+      .seed-row input { max-width: none !important; }
+      .menu-buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+      button { background: #ffd166; color: #10232e; border: 0; border-radius: 6px; padding: 8px 14px; font: 600 14px system-ui, sans-serif; cursor: pointer; }
+      button.secondary, .seed-row button { background: #2b5870; color: #e8f4f8; }
+      details { margin-top: 14px; font-size: 12px; opacity: 0.85; }
+      details pre { font: 11px/1.5 ui-monospace, monospace; white-space: pre; overflow-x: auto; }
+
+      .thruster-buttons { position: fixed; left: 780px; bottom: 10px; display: none; flex-direction: column; gap: 8px; z-index: 5; }
+      .tb-row { display: flex; align-items: center; gap: 6px; background: rgba(8,24,34,0.72); border-radius: 8px; padding: 6px; }
+      .tb-row button { width: 48px; height: 40px; font-size: 18px; background: #2b5870; color: #e8f4f8; touch-action: none; user-select: none; }
+      .tb-row button.on { background: #4cc9f0; color: #10232e; }
+      .tb-label { width: 48px; text-align: center; font: 11px ui-monospace, monospace; opacity: 0.75; }
+
+      .touch-controls { position: fixed; right: 16px; bottom: 184px; display: none; align-items: flex-end; gap: 18px; z-index: 5; user-select: none; }
+      .tc-wheel { width: 150px; height: 150px; border-radius: 50%; border: 10px solid #6b4f2a; box-sizing: border-box; position: relative; touch-action: none; background: rgba(8,24,34,0.35); }
+      .tc-spoke { position: absolute; left: 50%; top: 0; bottom: 0; width: 6px; margin-left: -3px; background: #6b4f2a; }
+      .tc-spoke.r { transform: rotate(90deg); }
+      .tc-hub { position: absolute; left: 50%; top: 50%; width: 26px; height: 26px; margin: -13px; border-radius: 50%; background: #8a6a3a; }
+      .tc-mark { position: absolute; left: 50%; top: -12px; width: 10px; height: 14px; margin-left: -5px; background: #ffd166; border-radius: 3px; }
+      .tc-lever { width: 46px; height: 170px; border-radius: 10px; background: linear-gradient(#0a5d4a 0 45%, #24343d 45% 55%, #6d2336 55%); position: relative; touch-action: none; }
+      .tc-detent { position: absolute; left: -6px; right: -6px; top: 50%; height: 2px; background: #e8f4f8; opacity: 0.6; }
+      .tc-knob { position: absolute; left: -8px; right: -8px; height: 18px; margin-top: -9px; top: 50%; background: #ffd166; border-radius: 6px; pointer-events: none; }
     </style>
   </head>
   <body>
-    <canvas id="view"></canvas>
-    <div id="hud"></div>
+    <div id="app"><canvas id="view"></canvas></div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
