@@ -43,16 +43,27 @@ export class Notices {
   /** Berth checklist, shown once any part of the hull is over the target berth. */
   setObjective(st: ObjectiveStatus | null): void {
     const c = st?.check;
+    if (!st || !c || st.done || !(c.insideFraction > 0 || st.held > 0)) return this.setChecklist(null);
+    const deg = (r: number) => Math.round((r * 180) / Math.PI);
+    const inside = c.inside ? 'hull inside berth' : `hull ${Math.round(c.insideFraction * 100)}% inside berth`;
+    const heading = c.headingOk ? 'heading' : `heading off ${Math.abs(deg(c.headingError))}° (max ${deg(c.berth.headingTolerance)}°)`;
+    const stopped = c.stopped ? 'stopped' : `stop: ${kn(c.sog)} over ground`;
+    this.setChecklist(`Berth ${c.berth.id}`, [
+      { ok: c.inside, text: inside },
+      { ok: c.headingOk, text: heading },
+      { ok: c.stopped, text: stopped },
+    ], st.held / HOLD_SECONDS);
+  }
+
+  /** Generic objective checklist with an optional hold bar (fraction 0..1). Pass null to hide. */
+  setChecklist(title: string | null, items: { ok: boolean; text: string }[] = [], hold = 0): void {
     let html = '';
-    if (st && c && !st.done && (c.insideFraction > 0 || st.held > 0)) {
-      const deg = (r: number) => Math.round((r * 180) / Math.PI);
-      const item = (ok: boolean, text: string) => `<span class="${ok ? 'ok' : 'no'}">${ok ? '✓' : '✗'} ${text}</span>`;
-      const inside = c.inside ? 'hull inside berth' : `hull ${Math.round(c.insideFraction * 100)}% inside berth`;
-      const heading = c.headingOk ? 'heading' : `heading off ${Math.abs(deg(c.headingError))}° (max ${deg(c.berth.headingTolerance)}°)`;
-      const stopped = c.stopped ? 'stopped' : `stop: ${kn(c.sog)} over ground`;
-      html = `<div class="obj-title">Berth ${c.berth.id}</div><div>${item(c.inside, inside)}${item(c.headingOk, heading)}${item(c.stopped, stopped)}</div>`;
-      if (st.held > 0) {
-        const pct = Math.min(100, (st.held / HOLD_SECONDS) * 100);
+    if (title) {
+      const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+      const item = (i: { ok: boolean; text: string }) => `<span class="${i.ok ? 'ok' : 'no'}">${i.ok ? '✓' : '✗'} ${esc(i.text)}</span>`;
+      html = `<div class="obj-title">${esc(title)}</div><div>${items.map(item).join('')}</div>`;
+      if (hold > 0) {
+        const pct = Math.min(100, hold * 100);
         html += `<div class="obj-hold">Hold it… <span class="bar"><span style="width:${pct.toFixed(0)}%"></span></span></div>`;
       }
     }
@@ -62,7 +73,7 @@ export class Notices {
     this.objective.style.display = html ? 'block' : 'none';
   }
 
-  showMoored(stats: { seconds: number; events: ContactEvent[] }, onRetry: () => void, onMenu: () => void): void {
+  showMoored(stats: { seconds: number; events: ContactEvent[]; title?: string; extra?: string }, onRetry: () => void, onMenu: () => void): void {
     const bumps = stats.events.filter((e) => e.severity === 'bump').length;
     const touches = stats.events.filter((e) => e.severity === 'touch').length;
     const worst = stats.events.reduce((m, e) => Math.max(m, e.speed), 0);
@@ -71,8 +82,8 @@ export class Notices {
     this.card.className = 'gameover success';
     this.card.innerHTML = `
       <div class="gameover-card">
-        <h2>Moored</h2>
-        <p>Time ${mm}:${ss} · ${touches} touch${touches === 1 ? '' : 'es'} · ${bumps} bump${bumps === 1 ? '' : 's'}${worst > 0 ? ` · hardest contact ${kn(worst)}` : ''}</p>
+        <h2>${stats.title ?? 'Moored'}</h2>
+        <p>Time ${mm}:${ss} · ${touches} touch${touches === 1 ? '' : 'es'} · ${bumps} bump${bumps === 1 ? '' : 's'}${worst > 0 ? ` · hardest contact ${kn(worst)}` : ''}</p>${stats.extra ? `<p class="detail">${stats.extra}</p>` : ''}
         <div class="menu-buttons">
           <button type="button" class="secondary" data-k="menu">Menu</button>
           <button type="button" data-k="retry">Retry same run</button>

@@ -7,13 +7,18 @@ import { drawPlayerBoat, Wake } from './boatLayer';
 import { Camera } from './camera';
 import { drawDebugScreen, drawDebugWorld } from './debugOverlay';
 import { CurrentParticles, WindRipples } from './flow';
+import type { LinesView } from './linesLayer';
+import { drawLinesScreen, drawLinesWorld } from './linesLayer';
 import { COLORS, drawMap } from './mapLayer';
+import { GroundTrack, TransitMark } from './motionCues';
 import { ThrusterWash } from './thrusterWash';
 
 export interface RenderOptions {
   debug: boolean;
   devMode: boolean;
   fendersOut: boolean;
+  /** Lines mode: crew, cleats and mooring lines. */
+  lines?: LinesView;
 }
 
 export class Renderer {
@@ -23,6 +28,8 @@ export class Renderer {
   private thrusterWash = new ThrusterWash();
   private current = new CurrentParticles();
   private wind = new WindRipples();
+  readonly track = new GroundTrack();
+  readonly transit = new TransitMark();
   private lastSimT = -1;
   dpr = 1;
 
@@ -36,6 +43,8 @@ export class Renderer {
   reset(world: World): void {
     this.wake.reset();
     this.thrusterWash.reset();
+    this.track.reset();
+    this.transit.reset();
     this.lastSimT = world.t;
     this.camera.targetZoom = Math.max(3, Math.min(20, 900 / (world.cfg.loa * 10)));
     this.camera.snapTo(world.boat);
@@ -61,6 +70,8 @@ export class Renderer {
     this.thrusterWash.update(world.boat, world.cfg, env, t, simDt);
     this.current.update(env, camera, t, simDt);
     this.wind.update(env, camera, t, simDt);
+    this.track.update(world.boat, world.cfg, simDt);
+    this.transit.update(world.boat, world.cfg, simDt);
 
     // Water and gust tint (screen space).
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -75,12 +86,17 @@ export class Renderer {
     this.current.draw(ctx, env, t, px);
     this.wake.draw(ctx);
     drawMap(ctx, map, { t: performance.now() / 1000, px });
+    this.track.draw(ctx, px);
     this.thrusterWash.draw(ctx);
     drawPlayerBoat(ctx, world.boat, world.cfg, px, opts.fendersOut);
+    if (opts.lines) drawLinesWorld(ctx, world.boat, opts.lines, px);
+    this.transit.draw(ctx, world.boat, world.cfg, px);
     const labels = opts.debug ? drawDebugWorld(ctx, world, px, opts.devMode) : [];
 
     // Screen space overlays.
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (opts.lines) drawLinesScreen(ctx, camera, world.boat, opts.lines);
+    this.transit.drawLabel(ctx, camera, world.boat, world.cfg);
     if (opts.debug) drawDebugScreen(ctx, world, camera, labels, opts.devMode);
     this.drawScaleBar();
   }

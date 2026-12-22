@@ -2,9 +2,13 @@
 
 import type { BoatConfig, MapData } from '../core/types';
 
+/** precision: stop inside the berth box, straight, for 5 s. lines: crew make the boat fast. */
+export type GameMode = 'precision' | 'lines';
+
 export interface RunSettings {
   boatId: string;
   mapId: string;
+  mode: GameMode;
   seed: number;
   touch: boolean;
 }
@@ -15,6 +19,7 @@ export class Menu {
   readonly root: HTMLDivElement;
   private boatSel: HTMLSelectElement;
   private mapSel: HTMLSelectElement;
+  private modeSel: HTMLSelectElement;
   private seedIn: HTMLInputElement;
   private touchIn: HTMLInputElement;
   private resumeBtn: HTMLButtonElement;
@@ -29,14 +34,19 @@ export class Menu {
       <p class="sub">Close-quarters handling under engine</p>
       <label>Boat <select data-k="boat"></select></label>
       <label>Map <select data-k="map"></select></label>
+      <label>Mode <select data-k="mode">
+        <option value="lines">Lines and crew</option>
+        <option value="precision">Precision berthing</option>
+      </select></label>
       <label>Seed <span class="seed-row"><input data-k="seed" inputmode="numeric" /><button type="button" data-k="reroll" title="New seed">⟳</button></span></label>
       <label class="check"><input type="checkbox" data-k="touch" /> On-screen wheel and lever</label>
       <div class="menu-buttons"><button type="button" data-k="resume" class="secondary">Resume</button><button type="button" data-k="start">Start run</button></div>
       <details><summary>Controls</summary><pre>
-W / S      lever (detent at neutral)   Space  neutral
-A / D      wheel                       R      wheel auto-centre
-Q / E      bow thruster                Z / C  stern thruster
-F fenders  V camera mode  Tab overlay  P pause  Esc menu
+W / S   lever (detent at neutral)   Space  neutral   T  auto-neutral
+A / D   wheel                       R      wheel auto-centre
+Q / E   bow thruster                Z / C  stern thruster
+F fenders  G ground track  right-click transit mark  H all keys
+V camera mode  Tab overlay  P pause  Esc menu
 Mouse: wheel = zoom, drag = pan (V returns to follow)
 Gamepad: L-stick wheel, R-stick lever, LB/RB bow, LT/RT stern, A neutral</pre></details>`;
     this.root.append(card);
@@ -44,6 +54,7 @@ Gamepad: L-stick wheel, R-stick lever, LB/RB bow, LT/RT stern, A neutral</pre></
     const q = <T extends HTMLElement>(k: string): T => card.querySelector(`[data-k="${k}"]`) as T;
     this.boatSel = q('boat');
     this.mapSel = q('map');
+    this.modeSel = q('mode');
     this.seedIn = q('seed');
     this.touchIn = q('touch');
     this.resumeBtn = q('resume');
@@ -76,7 +87,7 @@ Gamepad: L-stick wheel, R-stick lever, LB/RB bow, LT/RT stern, A neutral</pre></
   private start(): void {
     const parsed = Number.parseInt(this.seedIn.value, 10);
     const seed = Number.isFinite(parsed) ? parsed >>> 0 : freshSeed();
-    this.onStart({ boatId: this.boatSel.value, mapId: this.mapSel.value, seed, touch: this.touchIn.checked });
+    this.onStart({ boatId: this.boatSel.value, mapId: this.mapSel.value, mode: this.modeSel.value as GameMode, seed, touch: this.touchIn.checked });
     // Next run gets a fresh seed by default (prop handedness is redrawn per run).
     this.seedIn.value = String(freshSeed());
   }

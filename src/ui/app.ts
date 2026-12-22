@@ -13,11 +13,18 @@ import { MAP_TYPES, generateMap, handmadeMaps } from '../maps';
 import type { MapType } from '../maps';
 import { fitMapToBoat } from '../maps/fit';
 import { createContactState } from '../physics/contact';
+import type { SecureStatus } from '../game/crew';
+import { Crew, LinesObjective, SECURED_HOLD, nearestShore, shoreGeometry } from '../game/crew';
 import type { ObjectiveStatus } from '../game/objective';
 import { MooringObjective, targetBerth } from '../game/objective';
 import type { World } from '../physics/world';
 import { PHYSICS_DT, createWorld, initialBoatState, stepWorld } from '../physics/world';
+import type { Vec2 } from '../core/math';
+import { boatPointWorld } from '../physics/lines';
+import { hitRadius } from '../render/linesLayer';
 import { Renderer } from '../render/renderer';
+import { CrewPanel } from './crewPanel';
+import { HelpWindow } from './help';
 import { drawHud } from './hud';
 import type { RunSettings } from './menu';
 import { Menu } from './menu';
@@ -32,6 +39,21 @@ interface Run {
   seenEvents: number;
   objective: MooringObjective;
   status: ObjectiveStatus | null;
+  /** Lines mode only. */
+  crew: Crew | null;
+  secureObjective: LinesObjective | null;
+  secure: SecureStatus | null;
+  seenLineEvents: number;
+  selected: number | null;
+  selectedLine: number | null;
+}
+
+const dist = (a: Vec2, b: Vec2): number => Math.hypot(a.x - b.x, a.y - b.y);
+
+function distToSegment(p: Vec2, a: Vec2, b: Vec2): number {
+  const dx = b.x - a.x, dy = b.y - a.y, L2 = dx * dx + dy * dy;
+  const t = L2 > 0 ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / L2)) : 0;
+  return Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy);
 }
 
 const GENERATED_PREFIX = 'gen:';
@@ -51,6 +73,10 @@ export class App {
   private input: InputManager;
   private menu: Menu;
   private notices: Notices;
+  private help: HelpWindow;
+  private crewPanel: CrewPanel;
+  private heldKeys = new Set<string>();
+  private panelTimer = 0;
   private run: Run | null = null;
   private paused = false;
   private debug = false;
@@ -63,7 +89,10 @@ export class App {
   constructor(root: HTMLElement, canvas: HTMLCanvasElement) {
     this.devMode = new URLSearchParams(location.search).has('dev');
     this.renderer = new Renderer(canvas);
-    attachCameraControls(canvas, this.renderer.camera);
+    attachCameraControls(canvas, this.renderer.camera, {
+      click: (p) => this.click(p),
+      rightClick: (p) => this.rightClick(p),
+    });
     this.touch = new TouchControls(root);
     this.gamepad.autoCentre = () => this.keyboard.autoCentre;
     this.input = new InputManager([this.keyboard, this.gamepad, this.touch]);
@@ -75,8 +104,17 @@ export class App {
       () => this.resume(),
     );
     this.notices = new Notices(root);
+    this.help = new HelpWindow(root);
+    this.crewPanel = new CrewPanel(
+      root,
+      (id) => this.selectCrew(id),
+      (id) => { if (this.run) this.run.selectedLine = id; },
+      (id) => this.letGo(id),
+    );
     this.menu.show(false);
     window.addEventListener('keydown', (e) => this.hotkey(e));
+    window.addEventListener('keyup', (e) => this.heldKeys.delete(e.code));
+    window.addEventListener('blur', () => this.heldKeys.clear());
     // Console hook only in dev mode: the world holds the hidden prop handedness.
     if (this.devMode) (window as unknown as { sailsim?: unknown }).sailsim = { app: this };
   }
@@ -102,7 +140,17 @@ export class App {
     const cfg = withRandomProp(base, rng.fork('prop'));
     const env = createEnvironment(map, rng.fork('env'));
     const world = createWorld(cfg, env, initialBoatState(map.start.pos, map.start.heading, map.start.speed), undefined, createContactState(map));
-    this.run = { world, map, seed: s.seed, settings: s, seenEvents: 0, objective: new MooringObjective(targetBerth(map)), status: null };
+    const lines = s.mode === 'lines';
+    const geo = lines ? shoreGeometry(map) : null;
+    this.run = {
+      world, map, seed: s.seed, settings: s, seenEvents: 0,
+      objective: new MooringObjective(targetBerth(map)), status: null,
+      crew: geo ? new Crew(cfg, geo, world.lines) : null,
+      secureObjective: geo ? new LinesObjective(map, geo) : null,
+      secure: null, seenLineEvents: 0, selected: null, selectedLine: null,
+    };
+    this.crewPanel.setVisible(lines);
+    this.help.showFirstTime();
     this.notices.hideCrash();
     this.notices.setObjective(null);
     if (note) this.notices.toast(note, 'info', 8);
@@ -123,22 +171,31 @@ export class App {
     this.last = now;
     const run = this.run;
     if (run) {
-      const over = !!run.world.contacts.crash || run.objective.done;
-      if (!this.paused && !this.menu.visible && !over) {
+      if (!this.paused && !this.menu.visible && !this.over(run)) {
         run.world.contacts.fendersOut = this.fendersOut;
         this.acc += realDt;
-        while (this.acc >= PHYSICS_DT && !run.world.contacts.crash && !run.objective.done) {
-          this.input.apply(run.world.controls, PHYSICS_DT);
-          stepWorld(run.world);
-          run.status = run.objective.update(run.world.boat, run.world.cfg, run.world.t, PHYSICS_DT);
+        while (this.acc >= PHYSICS_DT && !this.over(run)) {
+          this.step(run);
           this.acc -= PHYSICS_DT;
         }
+      }
+      if (!this.menu.visible) {
         this.reportContacts(run);
+        this.reportLines(run);
         this.reportObjective(run);
       }
-      this.renderer.draw(run.world, run.map, { debug: this.debug, devMode: this.devMode, fendersOut: this.fendersOut }, realDt);
+      this.panelTimer -= realDt;
+      if (run.crew && this.panelTimer <= 0) {
+        this.panelTimer = 0.12;
+        this.crewPanel.render(run.crew, run.world.boat, run.selected, run.selectedLine, this.hint(run));
+      }
+      this.renderer.draw(run.world, run.map, {
+        debug: this.debug, devMode: this.devMode, fendersOut: this.fendersOut,
+        lines: run.crew ? { crew: run.crew, selected: run.selected, selectedLine: run.selectedLine } : undefined,
+      }, realDt);
       drawHud(this.renderer.ctx, run.world, this.renderer.camera, {
         autoCentre: this.keyboard.autoCentre,
+        autoNeutral: this.keyboard.autoNeutral,
         paused: this.paused,
         status: this.devMode ? `DEV MODE · seed ${run.seed}` : undefined,
       });
@@ -146,6 +203,134 @@ export class App {
     }
     requestAnimationFrame(this.loop);
   };
+
+  private over(run: Run): boolean {
+    if (run.world.contacts.crash) return true;
+    return run.secureObjective ? run.secureObjective.done : run.objective.done;
+  }
+
+  private step(run: Run): void {
+    const w = run.world;
+    this.input.apply(w.controls, PHYSICS_DT);
+    if (run.crew) {
+      run.crew.update(w.boat, PHYSICS_DT);
+      const hold = this.crewPanel.hold ?? (run.selectedLine !== null && (this.heldKeys.has('BracketLeft') || this.heldKeys.has('BracketRight'))
+        ? { id: run.selectedLine, dir: this.heldKeys.has('BracketLeft') ? -1 : 1 } : null);
+      if (hold) {
+        const msg = run.crew.adjustLine(w.boat, hold.id, hold.dir, PHYSICS_DT);
+        if (msg && w.t - this.lastHaulMsg > 3) {
+          this.lastHaulMsg = w.t;
+          this.notices.toast(msg, 'warn');
+        }
+      }
+    }
+    stepWorld(w);
+    if (run.secureObjective) run.secure = run.secureObjective.update(w.boat, w.cfg, w.lines, w.t, PHYSICS_DT);
+    else run.status = run.objective.update(w.boat, w.cfg, w.t, PHYSICS_DT);
+  }
+
+  private lastHaulMsg = -Infinity;
+
+  private reportLines(run: Run): void {
+    const ev = run.world.lines.events;
+    for (; run.seenLineEvents < ev.length; run.seenLineEvents++) {
+      const e = ev[run.seenLineEvents]!;
+      const label = run.crew?.station(e.line.cleatId)?.label ?? e.line.cleatId;
+      this.notices.toast(`The ${label} line parted at ${(e.load / 1000).toFixed(1)} kN! Too much speed on the line.`, 'warn', 6);
+      if (run.selectedLine === e.line.id) run.selectedLine = null;
+    }
+    const msgs = run.crew?.messages;
+    if (msgs?.length) for (const m of msgs.splice(0)) this.notices.toast(m.text, m.level);
+  }
+
+  private selectCrew(id: number): void {
+    const run = this.run;
+    if (!run?.crew || id >= run.crew.members.length) return;
+    run.selected = run.selected === id ? null : id;
+  }
+
+  private letGo(id: number): void {
+    const run = this.run;
+    if (!run?.crew) return;
+    run.crew.letGo(id);
+    if (run.selectedLine === id) run.selectedLine = null;
+  }
+
+  private act(r: { ok: boolean; text: string }): void {
+    this.notices.toast(r.text, r.ok ? 'info' : 'warn', r.ok ? 2.5 : 4);
+  }
+
+  /** Left click on the water/boat in lines mode: select crew, send them, use cleats, hook buoys, pick lines. */
+  private click(screen: Vec2): void {
+    const run = this.run;
+    const crew = run?.crew;
+    if (!run || !crew || this.menu.visible || this.over(run)) return;
+    const s = run.world.boat;
+    const p = this.renderer.camera.screenToWorld(screen);
+    const px = 1 / this.renderer.camera.zoom;
+    // 1. A crew member.
+    for (const m of crew.members) {
+      if (dist(crew.worldPos(s, m), p) <= hitRadius(0.5, px, 10)) return this.selectCrew(m.id);
+    }
+    const sel = run.selected;
+    if (sel !== null) {
+      // 2. A deck station.
+      let best: { id: string; d: number } | null = null;
+      for (const st of crew.stations) {
+        const d = dist(boatPointWorld(s, st.pos), p);
+        if (d <= hitRadius(0.6, px, 10) && (!best || d < best.d)) best = { id: st.id, d };
+      }
+      if (best) return this.act(crew.goToStation(s, sel, best.id));
+      // 3. A buoy.
+      const bi = crew.geo.buoys.findIndex((b) => dist(b, p) <= hitRadius(1.2, px, 12));
+      if (bi >= 0) return this.act(crew.hookBuoy(s, sel, bi));
+      // 4. A shore cleat or bollard.
+      let ci = -1, cd = hitRadius(0.8, px, 10);
+      crew.geo.cleats.forEach((c, i) => {
+        const d = dist(c.pos, p);
+        if (d <= cd) { cd = d; ci = i; }
+      });
+      if (ci >= 0) return this.act(crew.useShoreCleat(s, sel, ci));
+    }
+    // 5. A line.
+    for (const l of crew.lines.lines) {
+      if (distToSegment(p, boatPointWorld(s, l.boatPoint), l.anchor) <= hitRadius(0.4, px, 8)) {
+        run.selectedLine = l.id;
+        return;
+      }
+    }
+    run.selectedLine = null;
+    if (sel !== null && !crew.members[sel]?.task) run.selected = null;
+  }
+
+  private rightClick(screen: Vec2): void {
+    const run = this.run;
+    if (!run || this.menu.visible) return;
+    const cam = this.renderer.camera;
+    this.renderer.transit.toggle(cam.screenToWorld(screen), run.map, hitRadius(2, 1 / cam.zoom, 14));
+  }
+
+  /** One-line context help for the crew panel. */
+  private hint(run: Run): string {
+    const crew = run.crew!;
+    const n = crew.members.length;
+    if (run.selected === null) {
+      if (run.selectedLine !== null) return 'Hold [ to haul in, ] to ease, Del to let go.';
+      return `Select a crew member: keys 1–${n}, or click them.`;
+    }
+    const m = crew.members[run.selected]!;
+    const s = run.world.boat;
+    if (m.task) return `Crew ${m.id + 1} is busy.`;
+    if (!m.aboard) return m.holding ? 'Click a shore cleat or bollard to make the line fast.' : 'Click a shore cleat to walk there, or a deck cleat to step back aboard.';
+    if (!m.station || m.station === 'cockpit') return 'Click a deck cleat (bow, midships, stern) to send them there.';
+    const st = crew.station(m.station)!;
+    if (crew.lineInUse(st.id)) return `The ${st.label} line is out. Send them to another cleat.`;
+    const buoyBerth = run.secureObjective && crew.geo.buoys.length > 0 && run.map.berths.find((b) => b.id === run.map.targetBerthId)?.kind === 'buoy';
+    if (buoyBerth && st.pos.x > 0.25 * crew.cfg.loa) return 'Bring the bow to the buoy and click it to hook it (2.2 m reach, under 1.2 kn).';
+    const sh = nearestShore(boatPointWorld(s, st.pos), crew.geo);
+    const gap = sh ? `${sh.gap.toFixed(1)} m` : 'no pontoon nearby';
+    return `Click a green-ringed shore cleat to take the line ashore. Gap from ${st.label}: ${gap} (max 1.2 m).`;
+  }
 
   private reportContacts(run: Run): void {
     const events = run.world.contacts.events;
@@ -165,6 +350,21 @@ export class App {
 
   private reportObjective(run: Run): void {
     if (run.world.contacts.crash) return;
+    if (run.secureObjective) {
+      const st = run.secure;
+      if (run.secureObjective.done && !this.notices.crashVisible) {
+        const n = run.world.lines.lines.length;
+        this.notices.showMoored(
+          { seconds: run.secureObjective.doneAt, events: run.world.contacts.events, title: 'Made fast', extra: `${n} line${n === 1 ? '' : 's'} ashore · ${run.world.lines.events.length} parted` },
+          () => this.start(run.settings),
+          () => this.menu.show(false),
+        );
+        return;
+      }
+      if (st?.active && !st.done) this.notices.setChecklist(st.title, st.items, st.held / SECURED_HOLD);
+      else this.notices.setChecklist(null);
+      return;
+    }
     if (run.objective.done && !this.notices.crashVisible) {
       this.notices.showMoored(
         { seconds: run.objective.doneAt, events: run.world.contacts.events },
@@ -192,6 +392,26 @@ export class App {
         break;
       case 'KeyR':
         this.keyboard.autoCentre = !this.keyboard.autoCentre;
+        break;
+      case 'KeyT':
+        this.keyboard.autoNeutral = !this.keyboard.autoNeutral;
+        break;
+      case 'KeyG':
+        this.renderer.track.visible = !this.renderer.track.visible;
+        break;
+      case 'KeyH':
+        this.help.toggle();
+        break;
+      case 'Digit1': case 'Digit2': case 'Digit3': case 'Digit4': case 'Digit5': case 'Digit6':
+        this.selectCrew(Number(e.code.slice(5)) - 1);
+        break;
+      case 'BracketLeft':
+      case 'BracketRight':
+        this.heldKeys.add(e.code);
+        break;
+      case 'Delete':
+      case 'Backspace':
+        if (this.run?.selectedLine != null) this.letGo(this.run.selectedLine);
         break;
       case 'KeyF':
         this.fendersOut = !this.fendersOut;

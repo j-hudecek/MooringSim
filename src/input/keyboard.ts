@@ -1,5 +1,6 @@
 // Keyboard → Controls. Owner: render-ui stream.
-// W/S lever with a detent through neutral, A/D wheel with optional auto-centre,
+// W/S lever with a detent through neutral (optional auto-neutral: the lever
+// springs back when released, for short kicks), A/D wheel with optional auto-centre,
 // Space neutral, Q/E bow thruster, Z/C stern thruster.
 
 import { approach, clamp } from '../core/math';
@@ -53,6 +54,10 @@ export class KeyboardInput implements InputSource {
   /** Fresh (non-repeat) presses not yet applied: each nudges by a fixed step, so taps work. */
   private taps: { steer: number; lever: number }[] = [];
   autoCentre = false;
+  /** Lever springs back to neutral when W/S are released (T): for short, gentle kicks. */
+  autoNeutral = false;
+  /** Lever return rate in auto-neutral (full ahead to neutral in 0.5 s). */
+  neutralRate = 2;
   /** Wheel rate (full lock per ~0.8 s of key hold). */
   wheelRate = 1.2;
   leverRate = 0.6;
@@ -78,7 +83,7 @@ export class KeyboardInput implements InputSource {
     for (const t of this.taps) {
       if (t.steer) c.wheel = clamp(c.wheel + t.steer * this.tapStep, -1, 1);
       // A tap is a press followed by a release: the detent stops it at neutral.
-      if (t.lever) c.lever = this.detent.step(c.lever, t.lever, 1, this.tapStep);
+      if (t.lever && !this.autoNeutral) c.lever = this.detent.step(c.lever, t.lever, 1, this.tapStep);
     }
     const tapped = this.taps.length > 0;
     this.taps = [];
@@ -94,6 +99,7 @@ export class KeyboardInput implements InputSource {
 
     const push = held(LEVER_KEYS);
     if (k.has('Space')) c.lever = 0;
+    else if (this.autoNeutral && push === 0) c.lever = approach(c.lever, 0, this.neutralRate * dt);
     else c.lever = this.detent.step(c.lever, push, this.leverRate, dt);
 
     c.bowThruster += (k.has('KeyQ') ? 1 : 0) - (k.has('KeyE') ? 1 : 0);

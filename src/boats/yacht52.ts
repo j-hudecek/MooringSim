@@ -27,4 +27,7 @@ export const yacht52: BoatConfig = {
     { id: 'sternP', pos: { x: -7.6, y: 1.6 } }, { id: 'sternS', pos: { x: -7.6, y: -1.6 } },
   ],
   fenders: [{ x: 4, y: 2.1 }, { x: 1.3, y: 2.3 }, { x: -1.3, y: 2.3 }, { x: -4, y: 2.1 }, { x: 4, y: -2.1 }, { x: 1.3, y: -2.3 }, { x: -1.3, y: -2.3 }, { x: -4, y: -2.1 }],
+  crew: 3,
+  lineStiffness: 2.5e5,
+  lineBreakingLoad: 60e3,
 };

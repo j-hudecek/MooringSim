@@ -10,6 +10,7 @@ import type { Camera } from '../render/camera';
 
 export interface HudExtras {
   autoCentre: boolean;
+  autoNeutral?: boolean;
   paused: boolean;
   status?: string;
 }
@@ -71,7 +72,7 @@ export function drawHud(ctx: CanvasRenderingContext2D, world: World, cam: Camera
   rudderGauge(ctx, { x: 450, y: top + 92 }, 58, controls.wheel * cfg.rudder.maxAngle, s.act.rudderAngle, cfg.rudder.maxAngle, x.autoCentre);
 
   // ── Lever ──
-  lever(ctx, { x: 560, y: top + 18 }, 120, controls.lever, s.act.gear, Math.abs(s.act.shaftRps) * 60);
+  lever(ctx, { x: 560, y: top + 18 }, 120, controls.lever, s.act.gear, Math.abs(s.act.shaftRps) * 60, !!x.autoNeutral);
 
   // ── Thrusters (only if fitted) ──
   if (cfg.bowThruster || cfg.sternThruster) {
@@ -276,7 +277,7 @@ function rudderGauge(ctx: CanvasRenderingContext2D, c: Vec2, r: number, wheelAng
   ctx.textAlign = 'start';
 }
 
-function lever(ctx: CanvasRenderingContext2D, o: Vec2, h: number, v: number, gear: string, rpm: number): void {
+function lever(ctx: CanvasRenderingContext2D, o: Vec2, h: number, v: number, gear: string, rpm: number, autoNeutral: boolean): void {
   const w = 14, cx = o.x, mid = o.y + h / 2;
   ctx.fillStyle = 'rgba(255,255,255,0.1)';
   ctx.fillRect(cx - w / 2, o.y, w, h);
@@ -310,5 +311,9 @@ function lever(ctx: CanvasRenderingContext2D, o: Vec2, h: number, v: number, gea
   ctx.fillText(`${rpm.toFixed(0)}`, cx - 26, o.y + 10);
   ctx.fillStyle = DIM;
   ctx.fillText('rpm', cx - 26, o.y + 21);
+  ctx.fillStyle = autoNeutral ? '#06d6a0' : DIM;
+  ctx.font = '9px ui-monospace, monospace';
+  ctx.fillText('auto-N', cx - 26, o.y + h - 10);
+  ctx.fillText(`${autoNeutral ? 'ON' : 'off'} (T)`, cx - 26, o.y + h);
   ctx.textAlign = 'start';
 }

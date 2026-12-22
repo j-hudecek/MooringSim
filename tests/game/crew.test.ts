@@ -1,0 +1,135 @@
+import { describe, expect, it } from 'vitest';
+import { boats } from '../../src/boats';
+import { KNOT, vec } from '../../src/core/math';
+import type { MapData } from '../../src/core/types';
+import { createEnvironment } from '../../src/environment';
+import { Crew, HOOK_TIME, LinesObjective, SECURED_HOLD, shoreGeometry } from '../../src/game/crew';
+import { rect } from '../../src/maps/geometry';
+import { addLine, boatPointWorld, lineSpan } from '../../src/physics/lines';
+import { PHYSICS_DT, createWorld, initialBoatState, stepWorld } from '../../src/physics/world';
+
+const cfg = boats.yacht32!;
+
+/** Pontoon along y = 0..2, berth alongside to its south, optional current and a buoy. */
+function testMap(current = vec(), buoy = false): MapData {
+  return {
+    id: 'test', name: 'test',
+    bounds: { min: vec(-100, -100), max: vec(100, 100) },
+    land: [], quays: [], pontoons: [rect(-20, 0, 20, 2)], piles: [], bollards: [],
+    berths: buoy
+      ? [{ id: 'B1', zone: rect(-30, -60, -15, -50), heading: 0, headingTolerance: 1, occupied: false, kind: 'buoy' }]
+      : [{ id: 'P1', zone: rect(-7, -4, 7, 0), heading: 0, headingTolerance: 0.2, occupied: false, side: 'port', kind: 'alongside' }],
+    mooredBoats: [],
+    buoys: buoy ? [{ pos: vec(-12, -55), radius: 0.4 }] : [],
+    current: { kind: 'uniform', velocity: current },
+    wind: { fromDirection: 0, speed: 0, gustiness: 0 },
+    start: { pos: vec(0, -2), heading: 0, speed: 0 },
+    targetBerthId: buoy ? 'B1' : 'P1',
+  };
+}
+
+function setup(map: MapData, pos = vec(0, -2), heading = 0) {
+  const world = createWorld(cfg, createEnvironment(map), initialBoatState(pos, heading, 0));
+  const geo = shoreGeometry(map);
+  const crew = new Crew(cfg, geo, world.lines);
+  const run = (seconds: number) => {
+    for (let i = 0; i < seconds / PHYSICS_DT; i++) {
+      crew.update(world.boat, PHYSICS_DT);
+      stepWorld(world);
+    }
+  };
+  return { world, geo, crew, run };
+}
+
+const nearestCleat = (geo: ReturnType<typeof shoreGeometry>, p: { x: number; y: number }) => {
+  let best = 0;
+  geo.cleats.forEach((c, i) => {
+    if (Math.hypot(c.pos.x - p.x, c.pos.y - p.y) < Math.hypot(geo.cleats[best]!.pos.x - p.x, geo.cleats[best]!.pos.y - p.y)) best = i;
+  });
+  return best;
+};
+
+describe('mooring lines', () => {
+  it('a bow line holds the boat against a 1 kn current', () => {
+    const { world, run } = setup(testMap(vec(-1 * KNOT, 0)), vec(0, -2), 0);
+    const bow = cfg.cleats.find((c) => c.id === 'bowP')!;
+    const p = boatPointWorld(world.boat, bow.pos);
+    const line = addLine(world.lines, { cleatId: 'bowP', boatPoint: bow.pos, anchor: { x: p.x + 4, y: p.y + 0.5 }, anchorLabel: 'cleat', length: 4 });
+    run(90);
+    expect(world.lines.lines).toHaveLength(1);
+    expect(Math.hypot(world.boat.u, world.boat.v)).toBeLessThan(0.05);
+    expect(lineSpan(world.boat, line)).toBeLessThan(4.3);
+    expect(line.tension).toBeGreaterThan(5); // hull drag at 1 kn is only ~15 N
+  });
+
+  it('snubbing a short line at 4 kn parts it', () => {
+    const { world, run } = setup(testMap(), vec(0, -2), 0);
+    world.boat.u = 4 * KNOT;
+    const st = cfg.cleats.find((c) => c.id === 'sternP')!;
+    const p = boatPointWorld(world.boat, st.pos);
+    addLine(world.lines, { cleatId: 'sternP', boatPoint: st.pos, anchor: { ...p }, anchorLabel: 'cleat', length: 1 });
+    run(3);
+    expect(world.lines.lines).toHaveLength(0);
+    expect(world.lines.events[0]?.kind).toBe('parted');
+  });
+});
+
+describe('crew', () => {
+  it('steps ashore alongside and makes the midships line fast', () => {
+    const { world, geo, crew, run } = setup(testMap());
+    expect(crew.goToStation(world.boat, 0, 'midP').ok).toBe(true);
+    run(8);
+    expect(crew.members[0]!.station).toBe('midP');
+    const target = nearestCleat(geo, boatPointWorld(world.boat, cfg.cleats.find((c) => c.id === 'midP')!.pos));
+    const r = crew.useShoreCleat(world.boat, 0, target);
+    expect(r.ok).toBe(true);
+    run(8);
+    expect(crew.members[0]!.aboard).toBe(false);
+    expect(world.lines.lines.map((l) => l.cleatId)).toEqual(['midP']);
+  });
+
+  it('refuses to step ashore across a wide gap, and throws to crew already ashore', () => {
+    const { world, geo, crew, run } = setup(testMap(), vec(0, -6));
+    crew.goToStation(world.boat, 0, 'midP');
+    run(8);
+    const target = nearestCleat(geo, vec(0, 0));
+    const r = crew.useShoreCleat(world.boat, 0, target);
+    expect(r.ok).toBe(false);
+    expect(r.text).toMatch(/gap/);
+    // Put crew 2 ashore by hand, within throwing range.
+    const c = crew.members[1]!;
+    c.aboard = false; c.station = null; c.pos = vec(0, 0.5);
+    expect(crew.useShoreCleat(world.boat, 0, target).ok).toBe(true);
+    run(8);
+    expect(world.lines.lines).toHaveLength(1);
+  });
+
+  it('picks up a buoy from the bow when slow and close', () => {
+    // Bow (x = 4.6) about 1.5 m short of the buoy at (-12, -55).
+    const { world, geo, crew, run } = setup(testMap(vec(), true), vec(-12 - 4.6 - 1.5, -55), 0);
+    crew.goToStation(world.boat, 0, 'bowP');
+    run(15);
+    expect(crew.hookBuoy(world.boat, 0, 0).ok).toBe(true);
+    run(HOOK_TIME + 0.2);
+    expect(world.lines.lines[0]?.anchorLabel).toBe('buoy');
+    expect(geo.buoys).toHaveLength(1);
+  });
+
+  it('the objective needs a forward and an aft line, then holds', () => {
+    const map = testMap();
+    const { world, crew, run } = setup(map);
+    const obj = new LinesObjective(map, crew.geo);
+    let st = obj.update(world.boat, cfg, world.lines, 0, PHYSICS_DT);
+    expect(st.items.find((i) => i.text === 'stern line')!.ok).toBe(false);
+    for (const id of ['bowP', 'sternP']) {
+      const c = cfg.cleats.find((x) => x.id === id)!;
+      const p = boatPointWorld(world.boat, c.pos);
+      addLine(world.lines, { cleatId: id, boatPoint: c.pos, anchor: { x: p.x + (id === 'bowP' ? 3 : -3), y: 0.3 }, anchorLabel: 'cleat', length: 3.5 });
+    }
+    for (let t = 0; t < SECURED_HOLD + 2 && !obj.done; t += PHYSICS_DT) {
+      run(PHYSICS_DT);
+      st = obj.update(world.boat, cfg, world.lines, t, PHYSICS_DT);
+    }
+    expect(obj.done).toBe(true);
+  });
+});

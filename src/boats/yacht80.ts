@@ -28,4 +28,7 @@ export const yacht80: BoatConfig = {
     { id: 'sternP', pos: { x: -11.8, y: 2.0 } }, { id: 'sternS', pos: { x: -11.8, y: -2.0 } },
   ],
   fenders: [6, 2, -2, -6].flatMap((x) => [{ x, y: 2.9 }, { x, y: -2.9 }]),
+  crew: 4,
+  lineStiffness: 5e5,
+  lineBreakingLoad: 120e3,
 };

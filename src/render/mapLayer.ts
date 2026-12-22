@@ -88,6 +88,23 @@ export function drawMap(ctx: CanvasRenderingContext2D, map: MapData, opts: { t: 
     ctx.fill();
   }
 
+  // Mooring buoys: white ball with a dark pick-up ring.
+  for (const b of map.buoys ?? []) {
+    const r = Math.max(b.radius, 4 * px);
+    ctx.fillStyle = '#f3f1ea';
+    ctx.beginPath();
+    ctx.arc(b.pos.x, b.pos.y, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#d9480f';
+    ctx.lineWidth = Math.max(0.08, 1.5 * px);
+    ctx.stroke();
+    ctx.strokeStyle = '#333';
+    ctx.lineWidth = Math.max(0.05, 1 * px);
+    ctx.beginPath();
+    ctx.arc(b.pos.x, b.pos.y, r * 0.4, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
   for (const m of map.mooredBoats) {
     const shape = shapeOf(m);
     const toW = (v: Vec2): Vec2 => {
