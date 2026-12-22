@@ -83,8 +83,8 @@ export function drawHud(ctx: CanvasRenderingContext2D, world: World, cam: Camera
     bar(ctx, tx + 12, ty + 70, 126, 10, s.act.thrusterHeat, s.act.thrusterHeat > 0.85 ? '#ff595e' : s.act.thrusterHeat > 0.6 ? ACCENT : '#4cc9f0');
     ctx.fillStyle = DIM;
     ctx.fillText(`heat ${(s.act.thrusterHeat * 100).toFixed(0)}%`, tx + 12, ty + 96);
-    // Optional flag from the propulsion stream: thermally locked out.
-    if ((s.act as { thrusterCutOut?: boolean }).thrusterCutOut) {
+    // Thermally locked out (optional Actuators.thrusterCutOut, set by propulsion).
+    if (s.act.thrusterCutOut) {
       ctx.fillStyle = '#ff595e';
       ctx.font = 'bold 11px ui-monospace, monospace';
       ctx.fillText('CUT-OUT', tx + 80, ty + 96);
