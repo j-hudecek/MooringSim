@@ -20,7 +20,7 @@ export const yacht52: BoatConfig = {
   engine: { maxRps: 3000 / 60 / 2.5, idleRps: 800 / 60 / 2.5, rpmTau: 0.8, gearDelay: 0.8 },
   propeller: { x: -3.2, diameter: 0.55, handedness: 'right', drive: 'shaft', kt0: 0.35, asternEfficiency: 0.6, walkAhead: 0.03, walkAstern: 0.09, walkFadeSpeed: 0.8 },
   bowThruster: { x: 7.0, maxThrust: 2500, proportional: false, spoolTau: 0.3, maxContinuous: 150, fadeSpeed: 2.0 },
-  windage: { sideArea: 28, frontArea: 10, ceX: 1.4 },
+  windage: { sideArea: 42, frontArea: 12, ceX: 1.4 },
   cleats: [
     { id: 'bowP', pos: { x: 7.5, y: 0.5 } }, { id: 'bowS', pos: { x: 7.5, y: -0.5 } },
     { id: 'midP', pos: { x: 0, y: 2.2 } }, { id: 'midS', pos: { x: 0, y: -2.2 } },

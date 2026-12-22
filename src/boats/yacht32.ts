@@ -19,7 +19,7 @@ export const yacht32: BoatConfig = {
   rudder: { x: -3.5, area: 0.55, aspectRatio: 2.4, stallAngle: 25 * DEG, endPlateFactor: 1.5, maxAngle: 35 * DEG, rate: 25 * DEG, washFraction: 0.35, reverseEffectiveness: 0.55 },
   engine: { maxRps: 2800 / 60 / 2.2, idleRps: 850 / 60 / 2.2, rpmTau: 0.5, gearDelay: 0.5 },
   propeller: { x: -1.6, diameter: 0.38, handedness: 'right', drive: 'saildrive', kt0: 0.32, asternEfficiency: 0.6, walkAhead: 0.02, walkAstern: 0.06, walkFadeSpeed: 0.7 },
-  windage: { sideArea: 12, frontArea: 5, ceX: 0.8 },
+  windage: { sideArea: 19, frontArea: 6, ceX: 0.8 },
   cleats: [
     { id: 'bowP', pos: { x: 4.6, y: 0.4 } }, { id: 'bowS', pos: { x: 4.6, y: -0.4 } },
     { id: 'midP', pos: { x: 0, y: 1.55 } }, { id: 'midS', pos: { x: 0, y: -1.55 } },

@@ -21,7 +21,7 @@ export const yacht80: BoatConfig = {
   propeller: { x: -5.2, diameter: 0.8, handedness: 'right', drive: 'shaft', kt0: 0.36, asternEfficiency: 0.6, walkAhead: 0.03, walkAstern: 0.1, walkFadeSpeed: 0.9 },
   bowThruster: { x: 11.0, maxThrust: 9000, proportional: true, spoolTau: 0.4, maxContinuous: 180, fadeSpeed: 2.0 },
   sternThruster: { x: -10.5, maxThrust: 6000, proportional: true, spoolTau: 0.4, maxContinuous: 180, fadeSpeed: 2.0 },
-  windage: { sideArea: 55, frontArea: 18, ceX: 2.2 },
+  windage: { sideArea: 82, frontArea: 22, ceX: 2.2 },
   cleats: [
     { id: 'bowP', pos: { x: 11.6, y: 0.7 } }, { id: 'bowS', pos: { x: 11.6, y: -0.7 } },
     { id: 'midP', pos: { x: 0, y: 2.9 } }, { id: 'midS', pos: { x: 0, y: -2.9 } },
