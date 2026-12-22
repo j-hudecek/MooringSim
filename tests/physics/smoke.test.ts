@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { boats } from '../../src/boats';
-import { calmEnvironment, createEnvironment } from '../../src/environment';
+import { calmEnvironment } from '../../src/environment';
 import { createWorld, stepWorld } from '../../src/physics/world';
 
 describe('world smoke', () => {
@@ -26,11 +26,5 @@ describe('world smoke', () => {
     };
     expect(run()).toEqual(run());
   });
-
-  it('drifts with a uniform current when the engine is off', () => {
-    const env = createEnvironment({ current: { kind: 'uniform', velocity: { x: 1, y: 0 } }, wind: { fromDirection: 0, speed: 0, gustiness: 0 } });
-    const w = createWorld(boats.yacht32!, env);
-    for (let i = 0; i < 120 * 600; i++) stepWorld(w); // quadratic drag converges slowly
-    expect(w.boat.u).toBeCloseTo(1, 1);
-  });
+  // Current drift is covered precisely in validation.test.ts.
 });

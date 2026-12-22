@@ -1,7 +1,8 @@
 // Fixed-step world integrator. Owner: physics-core stream.
-// Integrates the 3-DOF manoeuvring equations with added mass (PLAN.md §3.1).
+// Integrates the 3-DOF manoeuvring equations with added mass, Munk moment and
+// current-relative added-mass terms (PLAN.md §3.1–3.2).
 
-import { bodyToWorld, wrapAngle } from '../core/math';
+import { bodyToWorld, worldToBody, wrapAngle } from '../core/math';
 import type { BodyForce, BoatConfig, BoatState, Controls, Environment, ForceContribution, PhysicsModel, SimContext } from '../core/types';
 import { neutralControls } from '../core/types';
 import { defaultModels } from './models';
@@ -67,14 +68,30 @@ export function stepWorld(w: World, dt = PHYSICS_DT): void {
   const F = sumForces(forces);
 
   const { cfg, boat: s } = w;
-  const mx = cfg.mass * (1 + cfg.addedMass.surge);
-  const my = cfg.mass * (1 + cfg.addedMass.sway);
+  const m = cfg.mass;
+  const ax = m * cfg.addedMass.surge; // added mass m_x
+  const ay = m * cfg.addedMass.sway; // added mass m_y
+  const mx = m + ax;
+  const my = m + ay;
   const iz = cfg.inertiaZ * (1 + cfg.addedMass.yaw);
 
+  // Rigid-body inertia acts on ground velocity, added mass on water-relative
+  // velocity (Fossen). With the current c (body frame, sampled at the reference
+  // point, assumed steady in the world frame so dc_body/dt = (r·c_y, −r·c_x)):
+  //   (m+m_x) u̇ = X + (m+m_y) v r − (m_y−m_x) r c_y
+  //   (m+m_y) v̇ = Y − (m+m_x) u r − (m_y−m_x) r c_x
+  //   (I+J)   ṙ = N − (m_y−m_x) u_r v_r          (Munk moment)
+  // A boat at rest in the water then drifts exactly with the current, even while turning.
+  const c = worldToBody(w.env.currentAt(s.pos, w.t), s.heading);
+  const ur = s.u - c.x;
+  const vr = s.v - c.y;
+  const du = (F.fx + my * s.v * s.r - (ay - ax) * s.r * c.y) / mx;
+  const dv = (F.fy - mx * s.u * s.r - (ay - ax) * s.r * c.x) / my;
+  const dr = (F.n - (ay - ax) * ur * vr) / iz;
+
   // Semi-implicit Euler: velocities first, then positions with the new velocities.
-  const du = (F.fx + my * s.v * s.r) / mx;
-  const dv = (F.fy - mx * s.u * s.r) / my;
-  const dr = F.n / iz;
+  // Hydrodynamic time constants are ≳ 0.3 s, far above dt = 1/120 s, so no
+  // sub-stepping is needed here; stiff contacts/lines should sub-step themselves.
   s.u += du * dt;
   s.v += dv * dt;
   s.r += dr * dt;
