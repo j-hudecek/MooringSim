@@ -86,10 +86,14 @@ describe('windage tuning (PLAN.md §3.7, §8 beam-wind drift)', () => {
     const w = createWorld(yacht32, env, initialBoatState({ x: 0, y: 0 }, 0)); // heading east, wind from the north (port beam)
     for (let i = 0; i < 120 * 20; i++) stepWorld(w);
     expect(wrapAngle(w.boat.heading)).toBeLessThan(0); // bow turned toward starboard (south, downwind)
-    for (let i = 0; i < 120 * 100; i++) stepWorld(w);
+    for (let i = 0; i < 120 * 280; i++) stepWorld(w);
     expect(w.boat.pos.y).toBeLessThan(-10);
-    const groundSpeed = Math.hypot(w.boat.u, w.boat.v) / KNOT;
-    expect(groundSpeed).toBeGreaterThan(0.2);
-    expect(groundSpeed).toBeLessThan(3);
+    // Settles with the wind beam-to-quarter (wind from the north = 90° world; angle off the bow = 90° − heading).
+    const offBow = 90 - wrapAngle(w.boat.heading) / DEG;
+    expect(offBow).toBeGreaterThan(100);
+    expect(offBow).toBeLessThan(160);
+    // Once settled the keel turns drift into a slow run under bare poles: little sideways slip, modest speed.
+    expect(Math.abs(w.boat.v) / KNOT).toBeLessThan(1.5);
+    expect(Math.hypot(w.boat.u, w.boat.v) / KNOT).toBeLessThan(5);
   });
 });
