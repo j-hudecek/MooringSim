@@ -2,9 +2,9 @@
 
 A browser simulator for close-quarters boat handling: bring a 32, 52 or 80 ft yacht alongside a river quay, into a marina box or onto a mooring buoy, in wind and current, and get the lines ashore.
 
-[![MooringSim demo: wind, bow thruster, transit mark, prop walk, lines and crew, scoring, collisions](docs/mooringsim-demo.jpg)](docs/mooringsim-demo.mp4)
+![MooringSim demo: wind, bow thruster, transit mark, prop walk, lines and crew, scoring, collisions](docs/mooringsim-demo.gif)
 
-▶ **[Watch the one-minute demo](docs/mooringsim-demo.mp4)** (MP4, 2.4 MB)
+Full-quality version: [docs/mooringsim-demo.mp4](docs/mooringsim-demo.mp4) (1280×720, 2.4 MB)
 
 ## What's in it
 
