@@ -18,7 +18,7 @@ export const yacht80: BoatConfig = {
   keel: { x: 0.8, area: 7.5, aspectRatio: 1.4, stallAngle: 20 * DEG },
   rudder: { x: -9.0, area: 2.6, aspectRatio: 2.6, stallAngle: 25 * DEG, endPlateFactor: 1.5, maxAngle: 35 * DEG, rate: 4.5 * DEG, washFraction: 0.4, reverseEffectiveness: 0.5 },
   engine: { maxRps: 2600 / 60 / 2.8, idleRps: 700 / 60 / 2.8, rpmTau: 1.2, gearDelay: 1.5 },
-  propeller: { x: -5.2, diameter: 0.8, handedness: 'right', drive: 'shaft', kt0: 0.36, asternEfficiency: 0.6, walkAhead: 0.03, walkAstern: 0.1, walkFadeSpeed: 0.9 },
+  propeller: { x: -5.2, diameter: 0.8, handedness: 'right', drive: 'shaft', kt0: 0.36, asternEfficiency: 0.6, walkAhead: 0.03, walkAstern: 0.1, walkFadeSpeed: 0.75, wakeFraction: 0.18, ktZeroJ: 0.95 },
   bowThruster: { x: 11.0, maxThrust: 9000, proportional: true, spoolTau: 0.4, maxContinuous: 180, fadeSpeed: 2.0 },
   sternThruster: { x: -10.5, maxThrust: 6000, proportional: true, spoolTau: 0.4, maxContinuous: 180, fadeSpeed: 2.0 },
   windage: { sideArea: 82, frontArea: 22, ceX: 2.2 },
