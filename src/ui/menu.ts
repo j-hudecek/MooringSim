@@ -30,7 +30,7 @@ export class Menu {
     const card = document.createElement('div');
     card.className = 'menu-card';
     card.innerHTML = `
-      <h1>SailSim</h1>
+      <h1>MooringSim</h1>
       <p class="sub">Close-quarters handling under engine</p>
       <label>Boat <select data-k="boat"></select></label>
       <label>Map <select data-k="map"></select></label>

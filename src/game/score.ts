@@ -44,8 +44,8 @@ export interface Score {
 export const hullSpeed = (lwl: number): number => 1.34 * Math.sqrt(lwl / 0.3048) * KNOT;
 
 /** Par = PAR_FACTOR × reference time + slack for the final manoeuvre (and line handling). */
-export const PAR_FACTOR = 4;
-export const PAR_EXTRA = { precision: 20, lines: 45 } as const;
+export const PAR_FACTOR = 2;
+export const PAR_EXTRA = { precision: 10, lines: 22 } as const;
 
 const WEIGHTS = {
   precision: { time: 500, contacts: 500, crew: 0, touch: 50, bump: 150 },

@@ -1,4 +1,4 @@
-# SailSim — agent guide
+# MooringSim — agent guide
 
 Browser ship-mooring simulator. The full design is in [PLAN.md](PLAN.md); read the section for your stream before starting.
 

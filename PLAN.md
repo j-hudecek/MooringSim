@@ -1,4 +1,4 @@
-# SailSim: Ship-Mooring Simulator Plan
+# MooringSim: Ship-Mooring Simulator Plan
 
 A browser simulator for practising close-quarters handling and mooring of three sailing yachts (32 ft, 52 ft, 80 ft) under engine. It has realistic hydrodynamics, wind, current, prop walk, thrusters, line handling and procedurally generated harbours.
 
