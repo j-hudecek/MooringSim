@@ -88,6 +88,17 @@ describe('crew', () => {
     expect(world.lines.lines.map((l) => l.cleatId)).toEqual(['midP']);
   });
 
+  it('steps ashore from the bow: the gap is measured at the rail, not the centreline cleat', () => {
+    const { world, geo, crew, run } = setup(testMap());
+    const m = crew.members[0]!;
+    m.station = 'bowP';
+    m.pos = { ...cfg.cleats.find((c) => c.id === 'bowP')!.pos };
+    const bow = boatPointWorld(world.boat, m.pos);
+    expect(crew.useShoreCleat(world.boat, 0, nearestCleat(geo, vec(bow.x + 2, 0))).ok).toBe(true);
+    run(8);
+    expect(world.lines.lines.map((l) => l.cleatId)).toEqual(['bowP']);
+  });
+
   it('refuses to step ashore across a wide gap, and throws to crew already ashore', () => {
     const { world, geo, crew, run } = setup(testMap(), vec(0, -6));
     crew.goToStation(world.boat, 0, 'midP');
@@ -115,21 +126,59 @@ describe('crew', () => {
     expect(geo.buoys).toHaveLength(1);
   });
 
-  it('the objective needs a forward and an aft line, then holds', () => {
-    const map = testMap();
-    const { world, crew, run } = setup(map);
-    const obj = new LinesObjective(map, crew.geo);
-    let st = obj.update(world.boat, cfg, world.lines, 0, PHYSICS_DT);
-    expect(st.items.find((i) => i.text === 'stern line')!.ok).toBe(false);
+  /** Bow and stern lines from the port cleats to the pontoon, `slack` m longer than the span. */
+  function tieUp(world: ReturnType<typeof setup>['world'], slack: number) {
     for (const id of ['bowP', 'sternP']) {
       const c = cfg.cleats.find((x) => x.id === id)!;
       const p = boatPointWorld(world.boat, c.pos);
-      addLine(world.lines, { cleatId: id, boatPoint: c.pos, anchor: { x: p.x + (id === 'bowP' ? 3 : -3), y: 0.3 }, anchorLabel: 'cleat', length: 3.5 });
+      const anchor = { x: p.x + (id === 'bowP' ? 3 : -3), y: 0.3 };
+      addLine(world.lines, { cleatId: id, boatPoint: c.pos, anchor, anchorLabel: 'cleat', length: Math.hypot(anchor.x - p.x, anchor.y - p.y) + slack });
     }
+  }
+
+  function settle(map: MapData, world: ReturnType<typeof setup>['world'], crew: Crew, run: (s: number) => void) {
+    const obj = new LinesObjective(map, crew.geo);
+    let st = obj.update(world.boat, cfg, world.lines, 0, PHYSICS_DT);
     for (let t = 0; t < SECURED_HOLD + 2 && !obj.done; t += PHYSICS_DT) {
       run(PHYSICS_DT);
       st = obj.update(world.boat, cfg, world.lines, t, PHYSICS_DT);
     }
+    return { obj, st };
+  }
+
+  it('secured with snug fore and aft lines, inside the berth and straight', () => {
+    const map = testMap();
+    const { world, crew, run } = setup(map);
+    const before = new LinesObjective(map, crew.geo).update(world.boat, cfg, world.lines, 0, PHYSICS_DT);
+    expect(before.items.find((i) => i.text.startsWith('stern line'))!.ok).toBe(false);
+    tieUp(world, 0.1);
+    expect(settle(map, world, crew, run).obj.done).toBe(true);
+  });
+
+  it('slack lines do not count: the checklist asks to take them in', () => {
+    const map = testMap();
+    const { world, crew, run } = setup(map);
+    tieUp(world, 1.5);
+    const { obj, st } = settle(map, world, crew, run);
+    expect(obj.done).toBe(false);
+    expect(st.items.some((i) => i.text.startsWith('take in the slack'))).toBe(true);
+  });
+
+  it('a crooked boat in the berth is not secured', () => {
+    const map = testMap();
+    const { world, crew, run } = setup(map, vec(0, -2), 0.3);
+    tieUp(world, 0.1);
+    const { obj, st } = settle(map, world, crew, run);
+    expect(obj.done).toBe(false);
+    expect(st.items.some((i) => i.text.startsWith('straighten up'))).toBe(true);
+  });
+
+  it('without a target berth, any pontoon counts when alongside', () => {
+    const map = { ...testMap(), targetBerthId: undefined };
+    const { world, crew, run } = setup(map);
+    tieUp(world, 0.1);
+    const { obj, st } = settle(map, world, crew, run);
+    expect(st.items.find((i) => i.text === 'alongside')?.ok).toBe(true);
     expect(obj.done).toBe(true);
   });
 });

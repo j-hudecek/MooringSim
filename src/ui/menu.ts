@@ -45,7 +45,7 @@ export class Menu {
 W / S   lever (detent at neutral)   Space  neutral   T  auto-neutral
 A / D   wheel                       R      wheel auto-centre
 Q / E   bow thruster                Z / C  stern thruster
-F fenders  G ground track  right-click transit mark  H all keys
+F fenders  right-click transit mark  H all keys
 V camera mode  Tab overlay  P pause  Esc menu
 Mouse: wheel = zoom, drag = pan (V returns to follow)
 Gamepad: L-stick wheel, R-stick lever, LB/RB bow, LT/RT stern, A neutral</pre></details>`;

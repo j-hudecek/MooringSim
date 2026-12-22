@@ -16,6 +16,9 @@ import { createContactState } from '../physics/contact';
 import type { SecureStatus } from '../game/crew';
 import { Crew, LinesObjective, SECURED_HOLD, nearestShore, shoreGeometry } from '../game/crew';
 import type { ObjectiveStatus } from '../game/objective';
+import type { Score } from '../game/score';
+import { computeScore } from '../game/score';
+import { centroid } from '../maps/geometry';
 import { MooringObjective, targetBerth } from '../game/objective';
 import type { World } from '../physics/world';
 import { PHYSICS_DT, createWorld, initialBoatState, stepWorld } from '../physics/world';
@@ -46,6 +49,11 @@ interface Run {
   seenLineEvents: number;
   selected: number | null;
   selectedLine: number | null;
+  /** Crew commands given (lines mode), for the score. */
+  commands: number;
+  lastHold: string;
+  /** Computed once when the run finishes. */
+  result: { score: Score; best: number; isBest: boolean } | null;
 }
 
 const dist = (a: Vec2, b: Vec2): number => Math.hypot(a.x - b.x, a.y - b.y);
@@ -148,6 +156,7 @@ export class App {
       crew: geo ? new Crew(cfg, geo, world.lines) : null,
       secureObjective: geo ? new LinesObjective(map, geo) : null,
       secure: null, seenLineEvents: 0, selected: null, selectedLine: null,
+      commands: 0, lastHold: '', result: null,
     };
     this.crewPanel.setVisible(lines);
     this.help.showFirstTime();
@@ -216,6 +225,9 @@ export class App {
       run.crew.update(w.boat, PHYSICS_DT);
       const hold = this.crewPanel.hold ?? (run.selectedLine !== null && (this.heldKeys.has('BracketLeft') || this.heldKeys.has('BracketRight'))
         ? { id: run.selectedLine, dir: this.heldKeys.has('BracketLeft') ? -1 : 1 } : null);
+      const holdKey = hold ? `${hold.id}:${hold.dir}` : '';
+      if (holdKey && holdKey !== run.lastHold) run.commands++;
+      run.lastHold = holdKey;
       if (hold) {
         const msg = run.crew.adjustLine(w.boat, hold.id, hold.dir, PHYSICS_DT);
         if (msg && w.t - this.lastHaulMsg > 3) {
@@ -253,10 +265,12 @@ export class App {
     const run = this.run;
     if (!run?.crew) return;
     run.crew.letGo(id);
+    run.commands++;
     if (run.selectedLine === id) run.selectedLine = null;
   }
 
   private act(r: { ok: boolean; text: string }): void {
+    if (this.run) this.run.commands++;
     this.notices.toast(r.text, r.ok ? 'info' : 'warn', r.ok ? 2.5 : 4);
   }
 
@@ -327,7 +341,7 @@ export class App {
     if (crew.lineInUse(st.id)) return `The ${st.label} line is out. Send them to another cleat.`;
     const buoyBerth = run.secureObjective && crew.geo.buoys.length > 0 && run.map.berths.find((b) => b.id === run.map.targetBerthId)?.kind === 'buoy';
     if (buoyBerth && st.pos.x > 0.25 * crew.cfg.loa) return 'Bring the bow to the buoy and click it to hook it (2.2 m reach, under 1.2 kn).';
-    const sh = nearestShore(boatPointWorld(s, st.pos), crew.geo);
+    const sh = crew.shoreFrom(s, st.pos);
     const gap = sh ? `${sh.gap.toFixed(1)} m` : 'no pontoon nearby';
     return `Click a green-ringed shore cleat to take the line ashore. Gap from ${st.label}: ${gap} (max 1.2 m).`;
   }
@@ -355,7 +369,7 @@ export class App {
       if (run.secureObjective.done && !this.notices.crashVisible) {
         const n = run.world.lines.lines.length;
         this.notices.showMoored(
-          { seconds: run.secureObjective.doneAt, events: run.world.contacts.events, title: 'Made fast', extra: `${n} line${n === 1 ? '' : 's'} ashore · ${run.world.lines.events.length} parted` },
+          { seconds: run.secureObjective.doneAt, events: run.world.contacts.events, title: 'Made fast', extra: `${n} line${n === 1 ? '' : 's'} ashore`, ...this.result(run, run.secureObjective.doneAt) },
           () => this.start(run.settings),
           () => this.menu.show(false),
         );
@@ -367,13 +381,45 @@ export class App {
     }
     if (run.objective.done && !this.notices.crashVisible) {
       this.notices.showMoored(
-        { seconds: run.objective.doneAt, events: run.world.contacts.events },
+        { seconds: run.objective.doneAt, events: run.world.contacts.events, ...this.result(run, run.objective.doneAt) },
         () => this.start(run.settings),
         () => this.menu.show(false),
       );
       return;
     }
     this.notices.setObjective(run.status);
+  }
+
+  /** Score the finished run once, and keep the best per map, boat and mode. */
+  private result(run: Run, seconds: number): { score: Score; best: number; isBest: boolean } {
+    if (run.result) return run.result;
+    const map = run.map;
+    const berth = map.berths.find((b) => b.id === map.targetBerthId);
+    let target = berth ? centroid(berth.zone) : null;
+    if (run.crew) {
+      const buoy = berth?.kind === 'buoy' ? run.crew.geo.buoys.reduce<Vec2 | null>((a, b) => (!a || dist(b, target!) < dist(a, target!) ? b : a), null) : null;
+      target = buoy ?? target ?? nearestShore(map.start.pos, run.crew.geo)?.landing ?? null;
+    }
+    const events = run.world.contacts.events;
+    const idealCommands = berth?.kind === 'buoy' ? 2 : 4;
+    const score = computeScore({
+      mode: run.settings.mode,
+      seconds,
+      distance: target ? dist(map.start.pos, target) : 0,
+      cfg: run.world.cfg,
+      touches: events.filter((e) => e.severity === 'touch').length,
+      bumps: events.filter((e) => e.severity === 'bump').length,
+      crewCommands: run.commands,
+      idealCommands,
+      partedLines: run.world.lines.events.length,
+    });
+    const key = `sailsim.best.${map.id}.${run.world.cfg.id}.${run.settings.mode}`;
+    let best = 0;
+    try { best = Number(localStorage.getItem(key)) || 0; } catch { /* private mode */ }
+    const isBest = score.total > best;
+    if (isBest) try { localStorage.setItem(key, String(score.total)); } catch { /* ignore */ }
+    run.result = { score, best: Math.max(best, score.total), isBest };
+    return run.result;
   }
 
   private hotkey(e: KeyboardEvent): void {
@@ -395,9 +441,6 @@ export class App {
         break;
       case 'KeyT':
         this.keyboard.autoNeutral = !this.keyboard.autoNeutral;
-        break;
-      case 'KeyG':
-        this.renderer.track.visible = !this.renderer.track.visible;
         break;
       case 'KeyH':
         this.help.toggle();

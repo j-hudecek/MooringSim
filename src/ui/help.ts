@@ -17,7 +17,6 @@ const HTML = `
     <tr><td><kbd>F</kbd></td><td>fenders out / in</td></tr>
     <tr><th colspan="2">Seeing your motion</th></tr>
     <tr><td>right-click</td><td>transit mark on a fixed object: the dashed bearing line from the bow, with a ghost of where it ran 4 s ago. Lines together = steady bearing. Right-click again to clear.</td></tr>
-    <tr><td><kbd>G</kbd></td><td>ground track: bow (yellow) and stern (blue) marks every second, fixed to the ground</td></tr>
     <tr><th colspan="2">Lines mode</th></tr>
     <tr><td><kbd>1</kbd>–<kbd>4</kbd> / click</td><td>select a crew member</td></tr>
     <tr><td>click deck cleat</td><td>send them to the bow, midships or stern</td></tr>

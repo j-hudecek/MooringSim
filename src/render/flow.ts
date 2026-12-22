@@ -61,6 +61,11 @@ export class CurrentParticles {
   }
 }
 
+/** Fraction of wave crests showing whitecaps at wind speed `sp` (m/s): none below Bft 4. */
+export function whitecapFraction(sp: number): number {
+  return Math.max(0, Math.min(0.45, (sp - 5.5) / 14));
+}
+
 /**
  * Wind on the water: a darkening tint proportional to local wind speed (so gusts
  * read as darker patches moving downwind) plus short ripple streaks across the wind.
@@ -134,21 +139,56 @@ export class WindRipples {
       ctx.fill();
       ctx.restore();
     }
-    ctx.lineWidth = 1.2 * px;
-    for (const q of this.ps) {
+    // Ripple crests across the wind. Contrast and density grow with wind speed;
+    // from Beaufort 4 (5.5 m/s, 11 kn) some crests break into white foam, more
+    // as it freshens (Bft 5 ≈ many white horses, Bft 6 ≈ white everywhere).
+    ctx.lineCap = 'round';
+    for (let i = 0; i < this.ps.length; i++) {
+      const q = this.ps[i]!;
       const w = env.windAt(q.p, t);
       const sp = Math.hypot(w.x, w.y);
       if (sp < 1) continue;
+      // Stable per-particle random in [0, 1) from its lifetime.
+      const r = (q.life * 9973) % 1;
+      const density = Math.min(1, 0.25 + sp / 9);
+      if (r > density) continue;
       const k = Math.max(0, Math.min(1, q.age / 0.5, (q.life - q.age) / 0.5));
-      const a = k * Math.min(0.5, (sp - 1) / 20);
-      // Crest across the wind: length grows with wind speed.
+      const ux = w.x / sp, uy = w.y / sp;
+      const nx = -uy, ny = ux;
+      const whitecap = r < whitecapFraction(sp) * density;
+      if (whitecap) {
+        // Foam streak, world-scaled, trailing downwind of the breaking crest.
+        const L = Math.max(4 * px, 0.6 + (sp - 5.5) * 0.12);
+        const W = Math.max(2.2 * px, 0.25 + (sp - 5.5) * 0.03);
+        ctx.strokeStyle = `rgba(245,250,252,${(0.85 * k).toFixed(3)})`;
+        ctx.lineWidth = W;
+        ctx.beginPath();
+        ctx.moveTo(q.p.x - nx * W, q.p.y - ny * W);
+        ctx.lineTo(q.p.x + nx * W, q.p.y + ny * W);
+        ctx.stroke();
+        ctx.strokeStyle = `rgba(235,245,250,${(0.4 * k).toFixed(3)})`;
+        ctx.lineWidth = W * 0.6;
+        ctx.beginPath();
+        ctx.moveTo(q.p.x, q.p.y);
+        ctx.lineTo(q.p.x + ux * L, q.p.y + uy * L);
+        ctx.stroke();
+        continue;
+      }
+      const a = k * Math.min(0.75, 0.12 + (sp - 1) / 11);
+      // Crest length grows with wind speed.
       const L = (3 + sp * 0.9) * px;
-      const nx = -w.y / sp, ny = w.x / sp;
-      ctx.strokeStyle = `rgba(6,30,48,${a})`;
-      ctx.beginPath();
-      ctx.moveTo(q.p.x - nx * L, q.p.y - ny * L);
-      ctx.quadraticCurveTo(q.p.x + (w.x / sp) * L * 0.3, q.p.y + (w.y / sp) * L * 0.3, q.p.x + nx * L, q.p.y + ny * L);
-      ctx.stroke();
+      const bend = L * 0.3;
+      ctx.lineWidth = 1.4 * px;
+      // Dark trough on the downwind side, light crest upwind: reads on dark water.
+      for (const [off, col] of [[1.3, `rgba(2,16,28,${a.toFixed(3)})`], [0, `rgba(175,215,232,${(a * 0.55).toFixed(3)})`]] as const) {
+        const ox = ux * off * px, oy = uy * off * px;
+        ctx.strokeStyle = col;
+        ctx.beginPath();
+        ctx.moveTo(q.p.x - nx * L + ox, q.p.y - ny * L + oy);
+        ctx.quadraticCurveTo(q.p.x + ux * bend + ox, q.p.y + uy * bend + oy, q.p.x + nx * L + ox, q.p.y + ny * L + oy);
+        ctx.stroke();
+      }
     }
+    ctx.lineCap = 'butt';
   }
 }

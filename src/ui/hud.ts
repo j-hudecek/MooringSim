@@ -90,8 +90,8 @@ export function drawHud(ctx: CanvasRenderingContext2D, world: World, cam: Camera
       ctx.font = 'bold 11px ui-monospace, monospace';
       ctx.fillText('CUT-OUT', tx + 80, ty + 96);
     }
-    if (cfg.bowThruster) thrustMeter(ctx, tx + 12, ty - 6, 'BOW', s.act.bowThrust);
-    if (cfg.sternThruster) thrustMeter(ctx, tx + 12, ty + 26, 'STERN', s.act.sternThrust);
+    if (cfg.bowThruster) thrustMeter(ctx, tx + 12, ty - 6, 'BOW', s.act.bowThrust, ['Q', 'E']);
+    if (cfg.sternThruster) thrustMeter(ctx, tx + 12, ty + 26, 'STERN', s.act.sternThrust, ['Z', 'C']);
   }
 
   if (x.paused || x.status) {
@@ -101,6 +101,25 @@ export function drawHud(ctx: CanvasRenderingContext2D, world: World, cam: Camera
     ctx.fillText(x.paused ? 'PAUSED (P)' : x.status!, cam.width / 2, 28);
     ctx.textAlign = 'start';
   }
+}
+
+/** A small keyboard key cap, centred at (x, y). */
+function keyCap(ctx: CanvasRenderingContext2D, x: number, y: number, label: string): void {
+  ctx.save();
+  ctx.font = 'bold 9px ui-monospace, monospace';
+  const w = Math.max(13, ctx.measureText(label).width + 6), h = 13;
+  ctx.fillStyle = 'rgba(27,62,80,0.95)';
+  ctx.strokeStyle = 'rgba(120,170,190,0.8)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.roundRect(x - w / 2, y - h / 2, w, h, 3);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = TEXT;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(label, x, y + 0.5);
+  ctx.restore();
 }
 
 function panel(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number): void {
@@ -117,11 +136,15 @@ function bar(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: 
   ctx.fillRect(x, y, w * Math.max(0, Math.min(1, v)), h);
 }
 
-function thrustMeter(ctx: CanvasRenderingContext2D, x: number, y: number, label: string, v: number): void {
+function thrustMeter(ctx: CanvasRenderingContext2D, x: number, y: number, label: string, v: number, keys: [string, string]): void {
   ctx.fillStyle = DIM;
   ctx.font = '10px ui-monospace, monospace';
   ctx.fillText(label, x, y);
   const w = 126, cx = x + w / 2;
+  // Left key pushes the bow (or stern) to port: the left end of the meter.
+  keyCap(ctx, x + 62, y - 4, keys[0]);
+  ctx.fillText('◂ ▸', x + 76, y);
+  keyCap(ctx, x + 108, y - 4, keys[1]);
   ctx.fillStyle = 'rgba(255,255,255,0.12)';
   ctx.fillRect(x, y + 4, w, 8);
   ctx.fillStyle = '#4cc9f0';
@@ -274,6 +297,8 @@ function rudderGauge(ctx: CanvasRenderingContext2D, c: Vec2, r: number, wheelAng
   ctx.fillStyle = DIM;
   ctx.fillText('P', c.x - r - 6, c.y + 4);
   ctx.fillText('S', c.x + r + 6, c.y + 4);
+  keyCap(ctx, c.x - r - 6, c.y - 12, 'A');
+  keyCap(ctx, c.x + r + 6, c.y - 12, 'D');
   ctx.textAlign = 'start';
 }
 
@@ -311,6 +336,10 @@ function lever(ctx: CanvasRenderingContext2D, o: Vec2, h: number, v: number, gea
   ctx.fillText(`${rpm.toFixed(0)}`, cx - 26, o.y + 10);
   ctx.fillStyle = DIM;
   ctx.fillText('rpm', cx - 26, o.y + 21);
+  keyCap(ctx, cx + 22, o.y + 8, 'W');
+  keyCap(ctx, cx + 22, mid, 'Spc');
+  keyCap(ctx, cx + 22, o.y + h - 8, 'S');
+  ctx.textAlign = 'center';
   ctx.fillStyle = autoNeutral ? '#06d6a0' : DIM;
   ctx.font = '9px ui-monospace, monospace';
   ctx.fillText('auto-N', cx - 26, o.y + h - 10);

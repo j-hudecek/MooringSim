@@ -5,7 +5,7 @@
 // become physics lines (src/physics/lines.ts). Pure: no DOM, no randomness.
 
 import type { Vec2 } from '../core/math';
-import { KNOT } from '../core/math';
+import { KNOT, wrapAngle } from '../core/math';
 import type { BoatConfig, BoatState, MapData, Polygon } from '../core/types';
 import { centroid, pointInPolygon, signedArea } from '../maps/geometry';
 import type { LineState, MooringLine } from '../physics/lines';
@@ -36,6 +36,9 @@ export const EASE_RATE = 0.6;
 export const MAX_SHORE_WALK = 25;
 /** Slack left when a line is made fast, m. */
 export const MAKE_FAST_SLACK = 0.3;
+
+/** Crew step off the rail up to this far fore or aft of their cleat (fraction of LOA): the foredeck hand goes to the shrouds. */
+export const RAIL_SPAN = 0.25;
 
 export const lineLengthAvailable = (cfg: BoatConfig): number => Math.max(12, 1.6 * cfg.loa);
 
@@ -184,6 +187,21 @@ export class Crew {
     return this.stations.find((s) => s.id === id);
   }
 
+  /**
+   * Gap from the deck at a station to the nearest pontoon/quay: crew step from
+   * the rail near the cleat (hull outline within ±RAIL_SPAN·LOA fore and aft),
+   * not from the cleat itself, which on the foredeck sits near the centreline.
+   */
+  shoreFrom(s: BoatState, stationPos: Vec2): { gap: number; landing: Vec2 } | null {
+    let best = nearestShore(boatPointWorld(s, stationPos), this.geo);
+    for (const v of this.cfg.outline) {
+      if (Math.abs(v.x - stationPos.x) > RAIL_SPAN * this.cfg.loa) continue;
+      const sh = nearestShore(boatPointWorld(s, v), this.geo);
+      if (sh && (!best || sh.gap < best.gap)) best = sh;
+    }
+    return best;
+  }
+
   /** World position of a crew member. */
   worldPos(s: BoatState, m: CrewMember): Vec2 {
     return m.aboard ? boatPointWorld(s, m.pos) : m.pos;
@@ -221,8 +239,7 @@ export class Crew {
       return ok(`Crew ${id + 1} → ${st.label}.`);
     }
     // Ashore: step back aboard at that station if the gap allows.
-    const p = boatPointWorld(s, st.pos);
-    const sh = nearestShore(p, this.geo);
+    const sh = this.shoreFrom(s, st.pos);
     if (!sh || sh.gap > STEP_REACH) return fail(`${st.label} is ${sh ? sh.gap.toFixed(1) : '?'} m from the pontoon: too far to step aboard.`);
     if (dist(m.pos, sh.landing) > 0.5) {
       m.task = { kind: 'shoreWalk', to: sh.landing, carry: null, then: null };
@@ -264,7 +281,7 @@ export class Crew {
       return ok(`Crew ${id + 1} throws the ${st.label} line to crew ${catcher.id + 1}.`);
     }
 
-    const sh = nearestShore(p, this.geo);
+    const sh = this.shoreFrom(s, st.pos);
     if (!sh || sh.gap > STEP_REACH) {
       const ashore = this.members.find((c) => !c.aboard);
       const extra = !ashore ? ''
@@ -401,7 +418,7 @@ export class Crew {
           t.left -= dt;
           if (t.left <= 0) {
             const st = this.station(t.station)!;
-            const sh = nearestShore(boatPointWorld(s, st.pos), this.geo);
+            const sh = this.shoreFrom(s, st.pos);
             m.task = null;
             if (!sh || sh.gap > STEP_REACH + 0.3) {
               this.say(`Crew ${m.id + 1} could not step aboard: the boat moved away.`, 'warn');
@@ -452,6 +469,14 @@ export class Crew {
 export const SECURED_SOG = 0.3 * KNOT;
 export const SECURED_YAW = (2 * Math.PI) / 180;
 export const SECURED_HOLD = 5;
+/** A line counts as working when it carries this load (N)… */
+export const WORKING_LOAD = 50;
+/** …or its slack is at most this (m). */
+export const MAX_WORKING_SLACK = 0.3;
+/** Fraction of the hull outline that must lie inside the berth zone. */
+export const IN_BERTH_FRACTION = 0.95;
+/** Max hull-to-structure gap to count as alongside when the map has no target berth, m. */
+export const ALONGSIDE_GAP = 1.0;
 /** Line load (N) that shows the boat is lying to the buoy rather than sitting next to it. */
 export const BUOY_LOAD = 30;
 
@@ -519,19 +544,40 @@ export class LinesObjective {
       items.push({ ok: stopped, text: stopped ? 'lying quietly' : `settle: ${(sog / KNOT).toFixed(1)} kn` });
       all = !!line && this.buoyLoaded && stopped;
       active ||= dist(boatPointWorld(s, { x: cfg.loa / 2, y: 0 }), b) < 3 * cfg.loa;
-    } else if (berth) {
-      let n = 0;
-      for (const v of cfg.outline) if (pointInPolygon(boatPointWorld(s, v), berth.zone)) n++;
-      const frac = n / cfg.outline.length;
-      const inBerth = frac >= 0.6;
-      const fwd = lines.lines.some((l) => l.boatPoint.x >= 0);
-      const aft = lines.lines.some((l) => l.boatPoint.x < 0);
-      items.push({ ok: inBerth, text: inBerth ? `in berth ${berth.id}` : `in berth ${berth.id} (${Math.round(frac * 100)}%)` });
-      items.push({ ok: fwd, text: 'bow line or spring' });
-      items.push({ ok: aft, text: 'stern line' });
+    } else {
+      // Fore and aft lines, each actually doing its job: loaded, or with the slack taken in.
+      const working = (l: MooringLine) => l.tension > WORKING_LOAD || l.length - lineSpan(s, l) <= MAX_WORKING_SLACK;
+      const lineItem = (forward: boolean): SecureItem => {
+        const ls = lines.lines.filter((l) => (l.boatPoint.x >= 0) === forward);
+        const name = forward ? 'bow line or forward spring' : 'stern line or aft spring';
+        if (ls.length === 0) return { ok: false, text: name };
+        if (ls.some(working)) return { ok: true, text: name };
+        const l = ls[0]!;
+        return { ok: false, text: `take in the slack on the ${STATION_LABEL[l.cleatId] ?? l.cleatId} line (${(l.length - lineSpan(s, l)).toFixed(1)} m)` };
+      };
+      const fwd = lineItem(true), aft = lineItem(false);
+      const hull = cfg.outline.map((v) => boatPointWorld(s, v));
+      if (berth) {
+        const n = hull.filter((p) => pointInPolygon(p, berth.zone)).length;
+        const frac = n / hull.length;
+        const inBerth = frac >= IN_BERTH_FRACTION;
+        const err = Math.abs(wrapAngle(s.heading - berth.heading));
+        const straight = err <= berth.headingTolerance;
+        items.push({ ok: inBerth, text: inBerth ? `hull inside berth ${berth.id}` : `hull inside berth ${berth.id} (${Math.round(frac * 100)}%)` });
+        items.push({ ok: straight, text: straight ? 'lying straight' : `straighten up: ${Math.round((err * 180) / Math.PI)}° off (max ${Math.round((berth.headingTolerance * 180) / Math.PI)}°)` });
+        all = inBerth && straight;
+        active ||= frac > 0;
+      } else {
+        // No target berth: lie alongside any pontoon or quay.
+        const gap = Math.min(...hull.map((p) => nearestShore(p, this.geo)?.gap ?? Infinity));
+        const alongside = gap <= ALONGSIDE_GAP;
+        items.push({ ok: alongside, text: alongside ? 'alongside' : `come alongside: ${Number.isFinite(gap) ? gap.toFixed(1) : '?'} m off` });
+        all = alongside;
+        active ||= gap < 2 * cfg.loa;
+      }
+      items.push(fwd, aft);
       items.push({ ok: stopped, text: stopped ? 'stopped' : `stop: ${(sog / KNOT).toFixed(1)} kn` });
-      all = inBerth && fwd && aft && stopped;
-      active ||= frac > 0;
+      all = all && fwd.ok && aft.ok && stopped;
     }
     if (!this.done) {
       this.held = all ? this.held + dt : 0;

@@ -6,10 +6,22 @@ import { wrapAngle } from '../core/math';
 
 export type CameraMode = 'north' | 'heading' | 'free';
 
+type FollowMode = Exclude<CameraMode, 'free'>;
+const MODE_KEY = 'sailsim.cameraMode';
+
+/** Head-up unless the player picked north-up last time. */
+function savedFollowMode(): FollowMode {
+  try {
+    return globalThis.localStorage?.getItem(MODE_KEY) === 'north' ? 'north' : 'heading';
+  } catch {
+    return 'heading';
+  }
+}
+
 export class Camera {
-  mode: CameraMode = 'north';
-  /** The follow mode to return to from free mode. */
-  followMode: Exclude<CameraMode, 'free'> = 'north';
+  /** The follow mode to return to from free mode; remembered between runs and visits. */
+  followMode: FollowMode = savedFollowMode();
+  mode: CameraMode = this.followMode;
   center: Vec2 = { x: 0, y: 0 };
   /** Display rotation θ (rad): world is rotated by −θ on screen. */
   rot = 0;
@@ -32,7 +44,10 @@ export class Camera {
   /** Cycle north-up → heading-up → north-up; from free mode, return to follow. */
   cycleMode(): void {
     if (this.mode === 'free') this.mode = this.followMode;
-    else this.mode = this.followMode = this.mode === 'north' ? 'heading' : 'north';
+    else {
+      this.mode = this.followMode = this.mode === 'north' ? 'heading' : 'north';
+      try { globalThis.localStorage?.setItem(MODE_KEY, this.followMode); } catch { /* private mode */ }
+    }
   }
 
   zoomBy(factor: number, screenPt?: Vec2): void {
@@ -71,6 +86,7 @@ export class Camera {
 
   /** Snap immediately (e.g. on a new run). */
   snapTo(target: { pos: Vec2; heading: number }): void {
+    if (this.mode === 'free') this.mode = this.followMode;
     this.center = { ...target.pos };
     this.rot = this.mode === 'heading' ? target.heading - Math.PI / 2 : 0;
     this.zoom = this.targetZoom;

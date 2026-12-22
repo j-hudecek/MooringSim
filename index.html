@@ -59,6 +59,15 @@
       .objective .obj-hold { margin-top: 6px; display: flex; align-items: center; gap: 8px; }
       .objective .bar { display: inline-block; width: 90px; height: 6px; background: #24343d; border-radius: 3px; overflow: hidden; }
       .objective .bar span { display: block; height: 100%; background: #5cf08a; }
+      .score { margin: 10px 0 4px; }
+      .score-total { font: 700 30px system-ui, sans-serif; color: #ffd166; display: flex; align-items: baseline; gap: 8px; }
+      .score-total span { font-size: 15px; color: #b8d4de; font-weight: 400; }
+      .score-total em { font-size: 13px; font-style: normal; color: #5cf08a; margin-left: auto; }
+      .score-total em.old { color: #b8d4de; }
+      .score table { border-collapse: collapse; width: 100%; margin-top: 6px; font-size: 13px; }
+      .score td { padding: 3px 8px 3px 0; vertical-align: top; }
+      .score td.pts { font-weight: 600; white-space: nowrap; }
+      .score td.pts span, .score td.why { color: #b8d4de; font-weight: 400; }
       .help-btn { position: fixed; top: 40px; left: 16px; z-index: 6; padding: 4px 10px; font-size: 12px; background: #2b5870; color: #e8f4f8; }
       .help { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(560px, calc(100vw - 32px)); max-height: calc(100vh - 220px); overflow: auto; background: rgba(15, 47, 64, 0.96); border: 1px solid #2b5870; border-radius: 10px; color: #e8f4f8; padding: 12px 16px 14px; z-index: 9; font: 13px system-ui, sans-serif; box-shadow: 0 10px 30px rgba(0,0,0,0.4); }
       .help-head { display: flex; justify-content: space-between; align-items: center; font-size: 15px; margin-bottom: 6px; }

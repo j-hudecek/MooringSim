@@ -3,6 +3,7 @@
 import { KNOT } from '../core/math';
 import type { ObjectiveStatus } from '../game/objective';
 import { HOLD_SECONDS } from '../game/objective';
+import type { Score } from '../game/score';
 import type { ContactEvent } from '../physics/contact';
 
 const kn = (ms: number): string => `${(ms / KNOT).toFixed(1)} kn`;
@@ -73,7 +74,16 @@ export class Notices {
     this.objective.style.display = html ? 'block' : 'none';
   }
 
-  showMoored(stats: { seconds: number; events: ContactEvent[]; title?: string; extra?: string }, onRetry: () => void, onMenu: () => void): void {
+  showMoored(
+    stats: { seconds: number; events: ContactEvent[]; title?: string; extra?: string; score?: Score; best?: number; isBest?: boolean },
+    onRetry: () => void,
+    onMenu: () => void,
+  ): void {
+    const sc = stats.score;
+    const scoreHtml = sc
+      ? `<div class="score"><div class="score-total">${sc.total} <span>/ ${sc.max}</span>${stats.isBest ? '<em>new best!</em>' : stats.best ? `<em class="old">best ${stats.best}</em>` : ''}</div>
+         <table>${sc.parts.map((p) => `<tr><td>${p.label}</td><td class="pts">${p.points}<span>/${p.max}</span></td><td class="why">${p.detail}</td></tr>`).join('')}</table></div>`
+      : '';
     const bumps = stats.events.filter((e) => e.severity === 'bump').length;
     const touches = stats.events.filter((e) => e.severity === 'touch').length;
     const worst = stats.events.reduce((m, e) => Math.max(m, e.speed), 0);
@@ -83,7 +93,7 @@ export class Notices {
     this.card.innerHTML = `
       <div class="gameover-card">
         <h2>${stats.title ?? 'Moored'}</h2>
-        <p>Time ${mm}:${ss} · ${touches} touch${touches === 1 ? '' : 'es'} · ${bumps} bump${bumps === 1 ? '' : 's'}${worst > 0 ? ` · hardest contact ${kn(worst)}` : ''}</p>${stats.extra ? `<p class="detail">${stats.extra}</p>` : ''}
+        <p>Time ${mm}:${ss} · ${touches} touch${touches === 1 ? '' : 'es'} · ${bumps} bump${bumps === 1 ? '' : 's'}${worst > 0 ? ` · hardest contact ${kn(worst)}` : ''}</p>${stats.extra ? `<p class="detail">${stats.extra}</p>` : ''}${scoreHtml}
         <div class="menu-buttons">
           <button type="button" class="secondary" data-k="menu">Menu</button>
           <button type="button" data-k="retry">Retry same run</button>

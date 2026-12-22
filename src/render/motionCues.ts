@@ -1,9 +1,5 @@
-// Motion cues that let the helm judge the boat's motion without showing the
-// velocity vector:
-//  - Ground track: bow and stern marks dropped every second, fixed over the
-//    ground (unlike the wake, which drifts with the water). Their spacing and
-//    curve show speed, set and rotation, a few seconds late, the way you would
-//    read a transit.
+// Motion cue that lets the helm judge the boat's motion without showing the
+// velocity vector.
 //  - Transit mark: right-click a fixed object to keep a bearing line from the
 //    bow to it, with a ghost of where that line ran a few seconds ago. If the
 //    two lines coincide you're on a steady bearing (heading straight for it,
@@ -15,49 +11,7 @@ import type { BoatConfig, BoatState, MapData } from '../core/types';
 import { boatPointWorld } from '../physics/lines';
 import type { Camera } from './camera';
 
-interface Crumb { bow: Vec2; stern: Vec2; age: number }
-
-const TRACK_INTERVAL = 1;
-const TRACK_LIFE = 30;
 const GHOST_DELAY = 4;
-
-export class GroundTrack {
-  private crumbs: Crumb[] = [];
-  private timer = 0;
-  visible = true;
-
-  reset(): void {
-    this.crumbs = [];
-    this.timer = TRACK_INTERVAL;
-  }
-
-  update(s: BoatState, cfg: BoatConfig, dt: number): void {
-    if (dt <= 0) return;
-    for (const c of this.crumbs) c.age += dt;
-    while (this.crumbs.length && this.crumbs[0]!.age > TRACK_LIFE) this.crumbs.shift();
-    this.timer += dt;
-    if (this.timer >= TRACK_INTERVAL) {
-      this.timer = 0;
-      this.crumbs.push({ bow: boatPointWorld(s, { x: cfg.loa * 0.5, y: 0 }), stern: boatPointWorld(s, { x: -cfg.loa * 0.5, y: 0 }), age: 0 });
-    }
-  }
-
-  draw(ctx: CanvasRenderingContext2D, px: number): void {
-    if (!this.visible) return;
-    const r = Math.max(0.12, 2.2 * px);
-    for (const c of this.crumbs) {
-      const a = 0.75 * (1 - c.age / TRACK_LIFE);
-      ctx.fillStyle = `rgba(255,236,170,${a.toFixed(3)})`;
-      ctx.beginPath();
-      ctx.arc(c.bow.x, c.bow.y, r, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = `rgba(160,220,255,${a.toFixed(3)})`;
-      ctx.beginPath();
-      ctx.arc(c.stern.x, c.stern.y, r * 0.8, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  }
-}
 
 export class TransitMark {
   mark: Vec2 | null = null;
