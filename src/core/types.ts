@@ -44,6 +44,8 @@ export interface Actuators {
   sternThrust: number;
   /** Thruster motor temperature, 0 (cold) .. 1 (cut-out). */
   thrusterHeat: number;
+  /** True while the thrusters are locked out by the thermal cut-out (latched until cooled). */
+  thrusterCutOut?: boolean;
 }
 
 export interface BoatState {
@@ -91,6 +93,8 @@ export interface EngineConfig {
   rpmTau: number;
   /** Required time in neutral before a gear engages, s. */
   gearDelay: number;
+  /** Gearbox refuses to disengage above this |shaft rps| (throttle drops to idle first). Default 1.3 × idleRps. */
+  maxShiftRps?: number;
 }
 
 export interface PropellerConfig {
@@ -109,6 +113,10 @@ export interface PropellerConfig {
   walkAstern: number;
   /** Speed (m/s) at which prop walk has dropped to half. */
   walkFadeSpeed: number;
+  /** Taylor wake fraction w: V_a = u_r (1 − w). Default 0.15. */
+  wakeFraction?: number;
+  /** Advance ratio J at which K_T crosses zero (≈ pitch/diameter). Default 0.9. */
+  ktZeroJ?: number;
 }
 
 export interface ThrusterConfig {
@@ -123,6 +131,8 @@ export interface ThrusterConfig {
   maxContinuous: number;
   /** Forward speed (m/s) at which thrust effectiveness reaches ~0. */
   fadeSpeed: number;
+  /** Seconds to cool from cut-out (heat 1) to cold when idle. Default 2 × maxContinuous. */
+  coolTime?: number;
 }
 
 export interface WindageConfig {
