@@ -5,6 +5,8 @@
 import { bodyToWorld, worldToBody, wrapAngle } from '../core/math';
 import type { BodyForce, BoatConfig, BoatState, Controls, Environment, ForceContribution, PhysicsModel, SimContext } from '../core/types';
 import { neutralControls } from '../core/types';
+import type { ContactState } from './contact';
+import { createContactState, resolveContacts } from './contact';
 import { defaultModels } from './models';
 
 export const PHYSICS_DT = 1 / 120;
@@ -18,6 +20,8 @@ export interface World {
   models: PhysicsModel[];
   /** Force breakdown from the last step, for the debug overlay. */
   lastForces: ForceContribution[];
+  /** Collisions with the map (empty collider list when there is no map). */
+  contacts: ContactState;
 }
 
 export function initialBoatState(pos = { x: 0, y: 0 }, heading = 0, speed = 0): BoatState {
@@ -41,8 +45,14 @@ export function initialBoatState(pos = { x: 0, y: 0 }, heading = 0, speed = 0): 
   };
 }
 
-export function createWorld(cfg: BoatConfig, env: Environment, boat = initialBoatState(), models = defaultModels()): World {
-  return { t: 0, boat, cfg, env, controls: neutralControls(), models, lastForces: [] };
+export function createWorld(
+  cfg: BoatConfig,
+  env: Environment,
+  boat = initialBoatState(),
+  models = defaultModels(),
+  contacts: ContactState = createContactState(null),
+): World {
+  return { t: 0, boat, cfg, env, controls: neutralControls(), models, lastForces: [], contacts };
 }
 
 export function sumForces(list: BodyForce[]): BodyForce {
@@ -100,6 +110,8 @@ export function stepWorld(w: World, dt = PHYSICS_DT): void {
   const vw = bodyToWorld({ x: s.u, y: s.v }, s.heading);
   s.pos.x += vw.x * dt;
   s.pos.y += vw.y * dt;
+
+  resolveContacts(s, cfg, w.contacts, w.t);
 
   w.t += dt;
 }

@@ -1,11 +1,10 @@
 // Static map drawing: land, quays, pontoons, piles, bollards, berths, moored boats.
 // Owner: render-ui stream. Draws in world coordinates (camera transform applied).
 
-import { boats } from '../boats';
-import { yachtOutline } from '../boats/geometry';
 import type { Vec2 } from '../core/math';
 import { bodyToWorld } from '../core/math';
 import type { MapData, MooredBoat, Polygon } from '../core/types';
+import { mooredBoatShape } from '../physics/contact';
 
 export const COLORS = {
   water: '#145a74',
@@ -21,25 +20,20 @@ export const COLORS = {
   target: '#5cf08a',
 };
 
-/** Generic hull type → base dimensions, when `hull` is not a known boat id. */
-const GENERIC_HULLS: Record<string, { loa: number; beam: number }> = {
-  generic: { loa: 10, beam: 3.4 },
-  yacht: { loa: 10, beam: 3.4 },
-  motor: { loa: 10, beam: 3.6 },
-};
+const outlineCache = new WeakMap<MooredBoat, ReturnType<typeof mooredBoatShape>>();
 
-const outlineCache = new Map<string, Vec2[]>();
-
-export function mooredOutline(m: MooredBoat): Vec2[] {
-  const key = `${m.hull}@${m.scale}`;
-  let o = outlineCache.get(key);
+/** Moored-boat shape (body frame), identical to its collider. */
+function shapeOf(m: MooredBoat): ReturnType<typeof mooredBoatShape> {
+  let o = outlineCache.get(m);
   if (!o) {
-    const known = boats[m.hull];
-    const dims = known ? { loa: known.loa, beam: known.beam } : (GENERIC_HULLS[m.hull] ?? GENERIC_HULLS.generic!);
-    o = yachtOutline(dims.loa * m.scale, dims.beam * m.scale);
-    outlineCache.set(key, o);
+    o = mooredBoatShape(m);
+    outlineCache.set(m, o);
   }
   return o;
+}
+
+export function mooredOutline(m: MooredBoat): Vec2[] {
+  return shapeOf(m).hull;
 }
 
 export function tracePoly(ctx: CanvasRenderingContext2D, p: Polygon): void {
@@ -95,11 +89,22 @@ export function drawMap(ctx: CanvasRenderingContext2D, map: MapData, opts: { t: 
   }
 
   for (const m of map.mooredBoats) {
-    const local = mooredOutline(m);
-    const hull = local.map((v) => {
+    const shape = shapeOf(m);
+    const toW = (v: Vec2): Vec2 => {
       const w = bodyToWorld(v, m.heading);
       return { x: m.pos.x + w.x, y: m.pos.y + w.y };
-    });
+    };
+    for (const extra of [shape.bowsprit, shape.davits]) {
+      if (!extra) continue;
+      tracePoly(ctx, extra.map(toW));
+      ctx.fillStyle = '#9aa3a8';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(0,0,0,0.6)';
+      ctx.lineWidth = px;
+      ctx.stroke();
+    }
+    const local = shape.hull;
+    const hull = local.map(toW);
     tracePoly(ctx, hull);
     ctx.fillStyle = m.color ?? '#d9d4c7';
     ctx.fill();

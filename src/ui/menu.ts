@@ -19,7 +19,7 @@ export class Menu {
   private touchIn: HTMLInputElement;
   private resumeBtn: HTMLButtonElement;
 
-  constructor(parent: HTMLElement, boats: BoatConfig[], maps: MapData[], private onStart: (s: RunSettings) => void, private onResume: () => void) {
+  constructor(parent: HTMLElement, boats: BoatConfig[], maps: Pick<MapData, 'id' | 'name'>[], private onStart: (s: RunSettings) => void, private onResume: () => void) {
     this.root = document.createElement('div');
     this.root.className = 'menu';
     const card = document.createElement('div');

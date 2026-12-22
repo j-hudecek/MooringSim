@@ -8,6 +8,7 @@ import { Camera } from './camera';
 import { drawDebugScreen, drawDebugWorld } from './debugOverlay';
 import { CurrentParticles, WindRipples } from './flow';
 import { COLORS, drawMap } from './mapLayer';
+import { ThrusterWash } from './thrusterWash';
 
 export interface RenderOptions {
   debug: boolean;
@@ -19,6 +20,7 @@ export class Renderer {
   readonly ctx: CanvasRenderingContext2D;
   readonly camera = new Camera();
   private wake = new Wake();
+  private thrusterWash = new ThrusterWash();
   private current = new CurrentParticles();
   private wind = new WindRipples();
   private lastSimT = -1;
@@ -33,6 +35,7 @@ export class Renderer {
   /** Call when a new run starts. */
   reset(world: World): void {
     this.wake.reset();
+    this.thrusterWash.reset();
     this.lastSimT = world.t;
     this.camera.targetZoom = Math.max(3, Math.min(20, 900 / (world.cfg.loa * 10)));
     this.camera.snapTo(world.boat);
@@ -55,6 +58,7 @@ export class Renderer {
     this.lastSimT = world.t;
     const { env, t } = world;
     this.wake.update(world.boat, world.cfg, env, t, simDt);
+    this.thrusterWash.update(world.boat, world.cfg, env, t, simDt);
     this.current.update(env, camera, t, simDt);
     this.wind.update(env, camera, t, simDt);
 
@@ -71,6 +75,7 @@ export class Renderer {
     this.current.draw(ctx, env, t, px);
     this.wake.draw(ctx);
     drawMap(ctx, map, { t: performance.now() / 1000, px });
+    this.thrusterWash.draw(ctx);
     drawPlayerBoat(ctx, world.boat, world.cfg, px, opts.fendersOut);
     const labels = opts.debug ? drawDebugWorld(ctx, world, px, opts.devMode) : [];
 

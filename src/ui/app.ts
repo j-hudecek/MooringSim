@@ -9,16 +9,29 @@ import { attachCameraControls } from '../input/cameraControls';
 import { GamepadInput } from '../input/gamepad';
 import { InputManager } from '../input/input';
 import { isTypingTarget, KeyboardInput } from '../input/keyboard';
-import { handmadeMaps } from '../maps';
+import { MAP_TYPES, generateMap, handmadeMaps } from '../maps';
+import type { MapType } from '../maps';
+import { fitMapToBoat } from '../maps/fit';
+import { createContactState } from '../physics/contact';
 import type { World } from '../physics/world';
 import { PHYSICS_DT, createWorld, initialBoatState, stepWorld } from '../physics/world';
 import { Renderer } from '../render/renderer';
 import { drawHud } from './hud';
 import type { RunSettings } from './menu';
 import { Menu } from './menu';
+import { Notices, describeImpact } from './notices';
 import { TouchControls } from './touchControls';
 
-interface Run { world: World; map: MapData; seed: number }
+interface Run { world: World; map: MapData; seed: number; settings: RunSettings; seenEvents: number }
+
+const GENERATED_PREFIX = 'gen:';
+const GENERATED_NAMES: Record<MapType, string> = {
+  marina: 'Generated: marina finger berth',
+  riverPier: 'Generated: river pier',
+  harbourWall: 'Generated: harbour wall',
+  fuelDock: 'Generated: fuel dock',
+  buoyField: 'Generated: mooring buoy field',
+};
 
 export class App {
   private renderer: Renderer;
@@ -27,6 +40,7 @@ export class App {
   private touch: TouchControls;
   private input: InputManager;
   private menu: Menu;
+  private notices: Notices;
   private run: Run | null = null;
   private paused = false;
   private debug = false;
@@ -46,10 +60,11 @@ export class App {
     this.menu = new Menu(
       root,
       Object.values(boats),
-      handmadeMaps,
+      [...handmadeMaps, ...MAP_TYPES.map((t) => ({ id: GENERATED_PREFIX + t, name: GENERATED_NAMES[t] }))],
       (s) => this.start(s),
       () => this.resume(),
     );
+    this.notices = new Notices(root);
     this.menu.show(false);
     window.addEventListener('keydown', (e) => this.hotkey(e));
     // Console hook only in dev mode: the world holds the hidden prop handedness.
@@ -61,14 +76,25 @@ export class App {
   }
 
   start(s: RunSettings): void {
-    const map = handmadeMaps.find((m) => m.id === s.mapId) ?? handmadeMaps[0]!;
     const base = boats[s.boatId] ?? Object.values(boats)[0]!;
+    const size = { loa: base.loa, beam: base.beam };
+    let map: MapData;
+    let note: string | null = null;
+    if (s.mapId.startsWith(GENERATED_PREFIX)) {
+      const type = s.mapId.slice(GENERATED_PREFIX.length) as MapType;
+      map = generateMap({ seed: s.seed, type, boatLoa: size.loa, boatBeam: size.beam, difficulty: 3 });
+    } else {
+      const chosen = handmadeMaps.find((m) => m.id === s.mapId) ?? handmadeMaps[0]!;
+      ({ map, note } = fitMapToBoat(chosen, size, s.seed));
+    }
     const rng = createRng(s.seed);
     // Prop handedness drawn per run from the run seed; never shown to the player.
     const cfg = withRandomProp(base, rng.fork('prop'));
     const env = createEnvironment(map, rng.fork('env'));
-    const world = createWorld(cfg, env, initialBoatState(map.start.pos, map.start.heading, map.start.speed));
-    this.run = { world, map, seed: s.seed };
+    const world = createWorld(cfg, env, initialBoatState(map.start.pos, map.start.heading, map.start.speed), undefined, createContactState(map));
+    this.run = { world, map, seed: s.seed, settings: s, seenEvents: 0 };
+    this.notices.hideCrash();
+    if (note) this.notices.toast(note, 'info', 8);
     this.touch.configure(cfg);
     this.touch.setTouchVisible(s.touch);
     this.renderer.reset(world);
@@ -86,13 +112,16 @@ export class App {
     this.last = now;
     const run = this.run;
     if (run) {
-      if (!this.paused && !this.menu.visible) {
+      const crashed = !!run.world.contacts.crash;
+      if (!this.paused && !this.menu.visible && !crashed) {
+        run.world.contacts.fendersOut = this.fendersOut;
         this.acc += realDt;
-        while (this.acc >= PHYSICS_DT) {
+        while (this.acc >= PHYSICS_DT && !run.world.contacts.crash) {
           this.input.apply(run.world.controls, PHYSICS_DT);
           stepWorld(run.world);
           this.acc -= PHYSICS_DT;
         }
+        this.reportContacts(run);
       }
       this.renderer.draw(run.world, run.map, { debug: this.debug, devMode: this.devMode, fendersOut: this.fendersOut }, realDt);
       drawHud(this.renderer.ctx, run.world, this.renderer.camera, {
@@ -104,6 +133,22 @@ export class App {
     }
     requestAnimationFrame(this.loop);
   };
+
+  private reportContacts(run: Run): void {
+    const events = run.world.contacts.events;
+    for (; run.seenEvents < events.length; run.seenEvents++) {
+      const ev = events[run.seenEvents]!;
+      if (ev.severity === 'bump') this.notices.toast(`Bump! ${describeImpact(ev)}`, 'warn');
+    }
+    const crash = run.world.contacts.crash;
+    if (crash && !this.notices.crashVisible) {
+      this.notices.showCrash(
+        crash,
+        () => this.start(run.settings),
+        () => this.menu.show(false),
+      );
+    }
+  }
 
   private hotkey(e: KeyboardEvent): void {
     if (isTypingTarget(e) && e.code !== 'Escape') return;
