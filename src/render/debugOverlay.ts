@@ -11,6 +11,7 @@ import type { Camera } from './camera';
 
 const LABEL_COLORS: Record<string, string> = {
   hull: '#ffd166',
+  resistance: '#ff9f1c',
   keel: '#f4a261',
   rudder: '#ef476f',
   prop: '#06d6a0',
