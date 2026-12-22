@@ -152,7 +152,7 @@ export interface WindageConfig {
   cdLateral?: number;
   /** Longitudinal drag coefficient in head wind (C_DT). Default ~0.7. */
   cdFront?: number;
-  /** How far the CE moves fore (head wind) / aft (stern wind) of ceX, as a fraction of LOA. Default ~0.15. */
+  /** How far the CE moves fore (head wind) / aft (stern wind) of ceX, as a fraction of LOA. Default ~0.18. */
   ceShift?: number;
 }
 
