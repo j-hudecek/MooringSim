@@ -49,6 +49,16 @@
       .gameover-card h2 { margin: 0 0 8px; font-size: 22px; }
       .gameover-card p { margin: 6px 0; font-size: 14px; }
       .gameover-card .detail { opacity: 0.8; font-size: 13px; }
+      .gameover.success { background: rgba(10, 50, 30, 0.4); }
+      .gameover.success .gameover-card { background: #0f2f22; border-color: #2f8a5a; color: #e6f6ec; }
+      .objective { position: fixed; top: 44px; right: 16px; background: rgba(15, 47, 64, 0.92); border: 1px solid #2b5870; color: #e8f4f8; padding: 8px 12px; border-radius: 8px; font: 13px system-ui, sans-serif; z-index: 7; pointer-events: none; }
+      .objective .obj-title { font-weight: 600; margin-bottom: 4px; }
+      .objective span.ok, .objective span.no { display: block; }
+      .objective span.ok { color: #5cf08a; }
+      .objective span.no { color: #ffb4a2; }
+      .objective .obj-hold { margin-top: 6px; display: flex; align-items: center; gap: 8px; }
+      .objective .bar { display: inline-block; width: 90px; height: 6px; background: #24343d; border-radius: 3px; overflow: hidden; }
+      .objective .bar span { display: block; height: 100%; background: #5cf08a; }
     </style>
   </head>
   <body>

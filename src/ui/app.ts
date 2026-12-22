@@ -13,6 +13,8 @@ import { MAP_TYPES, generateMap, handmadeMaps } from '../maps';
 import type { MapType } from '../maps';
 import { fitMapToBoat } from '../maps/fit';
 import { createContactState } from '../physics/contact';
+import type { ObjectiveStatus } from '../game/objective';
+import { MooringObjective, targetBerth } from '../game/objective';
 import type { World } from '../physics/world';
 import { PHYSICS_DT, createWorld, initialBoatState, stepWorld } from '../physics/world';
 import { Renderer } from '../render/renderer';
@@ -22,7 +24,15 @@ import { Menu } from './menu';
 import { Notices, describeImpact } from './notices';
 import { TouchControls } from './touchControls';
 
-interface Run { world: World; map: MapData; seed: number; settings: RunSettings; seenEvents: number }
+interface Run {
+  world: World;
+  map: MapData;
+  seed: number;
+  settings: RunSettings;
+  seenEvents: number;
+  objective: MooringObjective;
+  status: ObjectiveStatus | null;
+}
 
 const GENERATED_PREFIX = 'gen:';
 const GENERATED_NAMES: Record<MapType, string> = {
@@ -92,8 +102,9 @@ export class App {
     const cfg = withRandomProp(base, rng.fork('prop'));
     const env = createEnvironment(map, rng.fork('env'));
     const world = createWorld(cfg, env, initialBoatState(map.start.pos, map.start.heading, map.start.speed), undefined, createContactState(map));
-    this.run = { world, map, seed: s.seed, settings: s, seenEvents: 0 };
+    this.run = { world, map, seed: s.seed, settings: s, seenEvents: 0, objective: new MooringObjective(targetBerth(map)), status: null };
     this.notices.hideCrash();
+    this.notices.setObjective(null);
     if (note) this.notices.toast(note, 'info', 8);
     this.touch.configure(cfg);
     this.touch.setTouchVisible(s.touch);
@@ -112,16 +123,18 @@ export class App {
     this.last = now;
     const run = this.run;
     if (run) {
-      const crashed = !!run.world.contacts.crash;
-      if (!this.paused && !this.menu.visible && !crashed) {
+      const over = !!run.world.contacts.crash || run.objective.done;
+      if (!this.paused && !this.menu.visible && !over) {
         run.world.contacts.fendersOut = this.fendersOut;
         this.acc += realDt;
-        while (this.acc >= PHYSICS_DT && !run.world.contacts.crash) {
+        while (this.acc >= PHYSICS_DT && !run.world.contacts.crash && !run.objective.done) {
           this.input.apply(run.world.controls, PHYSICS_DT);
           stepWorld(run.world);
+          run.status = run.objective.update(run.world.boat, run.world.cfg, run.world.t, PHYSICS_DT);
           this.acc -= PHYSICS_DT;
         }
         this.reportContacts(run);
+        this.reportObjective(run);
       }
       this.renderer.draw(run.world, run.map, { debug: this.debug, devMode: this.devMode, fendersOut: this.fendersOut }, realDt);
       drawHud(this.renderer.ctx, run.world, this.renderer.camera, {
@@ -148,6 +161,19 @@ export class App {
         () => this.menu.show(false),
       );
     }
+  }
+
+  private reportObjective(run: Run): void {
+    if (run.world.contacts.crash) return;
+    if (run.objective.done && !this.notices.crashVisible) {
+      this.notices.showMoored(
+        { seconds: run.objective.doneAt, events: run.world.contacts.events },
+        () => this.start(run.settings),
+        () => this.menu.show(false),
+      );
+      return;
+    }
+    this.notices.setObjective(run.status);
   }
 
   private hotkey(e: KeyboardEvent): void {
