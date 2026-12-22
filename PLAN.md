@@ -4,6 +4,14 @@ A browser simulator for practising close-quarters handling and mooring of three 
 
 ---
 
+## 0. Decisions (2026-12-22)
+
+- **2D top-down** for v1. 3D stays a stretch goal.
+- **Prop handedness is random per run** (seeded) and **hidden from the player**. The skipper has to discover the prop-walk direction, as on an unfamiliar boat. The HUD and UI must never reveal it. The debug overlay may show it only when explicitly enabled (dev mode).
+- **Realism first.** Defaults favour faithful physics over forgiveness. Use difficulty settings for forgiveness, not physics shortcuts.
+- **Line handling comes later.** For v1, "moored" = stopped inside the berth zone with the correct heading.
+- **Wind is directionally stable**: a steady mean direction with gusts (speed ±30%) and modest shifts (≤ ~±10–15°, slow). No large swings and never a reversal.
+
 ## 1. Goals and non-goals
 
 **Goals**

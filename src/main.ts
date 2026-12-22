@@ -1,7 +1,7 @@
 // App entry: fixed-step loop wiring physics, input and rendering.
 // Owner: render-ui stream (keep it thin; logic belongs in modules).
 
-import { boats } from './boats';
+import { boats, withRandomProp } from './boats';
 import { KNOT } from './core/math';
 import { createRng } from './core/rng';
 import { createEnvironment } from './environment';
@@ -11,8 +11,8 @@ import { PHYSICS_DT, createWorld, initialBoatState, stepWorld } from './physics/
 import { Renderer } from './render/renderer';
 
 const map = openWater;
-const cfg = boats.yacht32!;
-const rng = createRng(map.seed ?? 1);
+const rng = createRng(map.seed ?? Date.now());
+const cfg = withRandomProp(boats.yacht32!, rng.fork('prop'));
 const world = createWorld(cfg, createEnvironment(map, rng.fork('env')), initialBoatState(map.start.pos, map.start.heading, map.start.speed));
 
 const renderer = new Renderer(document.getElementById('view') as HTMLCanvasElement);

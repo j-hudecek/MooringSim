@@ -10,6 +10,9 @@ Browser ship-mooring simulator. The full design is in [PLAN.md](PLAN.md); read t
 
 Run `npm run typecheck && npm test` before every commit.
 
+## Product decisions (see PLAN.md §0)
+2D top-down. Realism first. Prop handedness is random per run and hidden from the player. Lines come later. Wind is stable in direction (gusts, ≤ ~±15° shifts, no reversals).
+
 ## Architecture rules
 - **SI units** internally (m, kg, s, N, rad). Convert to knots/feet/degrees only in UI.
 - **Frames:** world x east, y north, heading CCW from +x. Body +x is the bow, +y is port.
