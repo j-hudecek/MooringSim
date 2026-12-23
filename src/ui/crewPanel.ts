@@ -11,17 +11,19 @@ export function crewStatus(crew: Crew, m: CrewMember): string {
   const label = (id: string) => crew.station(id)?.label ?? id;
   if (t) {
     switch (t.kind) {
-      case 'deckWalk': return `→ ${label(t.to)}`;
+      case 'deckWalk': return `→ ${label(t.to)}${m.lead ? ` with ${label(m.lead)} line` : ''}`;
       case 'jump': return 'stepping ashore';
       case 'shoreWalk': return t.carry ? `taking ${label(t.carry)} line` : 'walking ashore';
       case 'makeFast': return 'making fast';
       case 'throw': return 'throwing line';
       case 'hook': return 'hooking buoy';
+      case 'lasso': return 'lassoing pile';
       case 'board': return 'stepping aboard';
     }
   }
   if (!m.aboard) return m.holding ? `ashore, holding ${label(m.holding)} line` : 'ashore';
-  return m.station ? label(m.station) : 'on deck';
+  const at = m.station ? label(m.station) : 'on deck';
+  return m.lead ? `${at}, with ${label(m.lead)} line` : at;
 }
 
 export class CrewPanel {

@@ -1,7 +1,9 @@
 // Crew and line handling for the "Lines" game mode (PLAN.md §3.11, §5.4).
 // Crew walk the deck to a cleat, step ashore with a line when the gap is small
 // and the boat slow, throw a line to crew already ashore, or pick up a mooring
-// buoy with the boat hook. Lines are made fast on shore cleats/bollards and
+// buoy with the boat hook, lasso a pile from the deck, or carry a line along
+// the deck to lead it from another station (an aft spring taken ashore from the
+// bow). Lines are made fast on shore cleats/bollards and
 // become physics lines (src/physics/lines.ts). Pure: no DOM, no randomness.
 
 import type { Vec2 } from '../core/math';
@@ -21,6 +23,12 @@ export const HOOK_REACH = 2.2;
 export const HOOK_SPEED = 1.2 * KNOT;
 /** Seconds the pick-up takes; the buoy must still be in reach at the end. */
 export const HOOK_TIME = 1.2;
+/** How far crew can throw a lasso over a pile, m (deck to pile surface). */
+export const LASSO_REACH = 3;
+/** Max speed of the crew's spot on deck over ground for a lasso throw, m/s. */
+export const LASSO_SPEED = 1.5 * KNOT;
+/** Seconds the throw takes; the pile must still be in reach at the end. */
+export const LASSO_TIME = 1.5;
 /** How far crew can throw a coiled line to someone ashore, m. */
 export const THROW_REACH = 8;
 export const DECK_WALK_SPEED = 0.8;
@@ -53,6 +61,8 @@ export interface ShoreGeometry {
   structures: Polygon[];
   cleats: ShoreCleat[];
   buoys: Vec2[];
+  /** Piles a line can be lassoed onto. */
+  piles: { pos: Vec2; radius: number }[];
 }
 
 /** Bollards from the map plus cleats/rings every ~4 m on pontoons and ~6 m on quays. */
@@ -82,7 +92,10 @@ export function shoreGeometry(map: MapData): ShoreGeometry {
   };
   for (const p of map.pontoons) sample(p, 4);
   for (const q of map.quays) sample(q, 6);
-  return { structures: [...map.quays, ...map.pontoons], cleats, buoys: (map.buoys ?? []).map((b) => ({ ...b.pos })) };
+  return {
+    structures: [...map.quays, ...map.pontoons], cleats, buoys: (map.buoys ?? []).map((b) => ({ ...b.pos })),
+    piles: map.piles.map((p) => ({ pos: { ...p.pos }, radius: p.radius })),
+  };
 }
 
 function closestOnSegment(p: Vec2, a: Vec2, b: Vec2): Vec2 {
@@ -135,8 +148,9 @@ type Task =
   | { kind: 'jump'; left: number; landing: Vec2; carry: string | null; then: number | null }
   | { kind: 'shoreWalk'; to: Vec2; carry: string | null; then: number | null }
   | { kind: 'makeFast'; left: number; carry: string; cleat: number }
-  | { kind: 'throw'; left: number; carry: string; catcher: number; cleat: number }
+  | { kind: 'throw'; left: number; carry: string; from: Vec2; catcher: number; cleat: number }
   | { kind: 'hook'; left: number; buoy: number; cleat: string }
+  | { kind: 'lasso'; left: number; pile: number; carry: string; from: Vec2 }
   | { kind: 'board'; left: number; station: string };
 
 export interface CrewMember {
@@ -149,6 +163,8 @@ export interface CrewMember {
   task: Task | null;
   /** Line held ready (cleat id) while ashore waiting to make fast. */
   holding: string | null;
+  /** Aboard: the deck cleat whose line they carry along the deck (led from that cleat). */
+  lead: string | null;
 }
 
 export interface CrewMessage {
@@ -179,7 +195,7 @@ export class Crew {
     const n = cfg.crew ?? 2;
     const cockpit = this.station('cockpit')!.pos;
     for (let i = 0; i < n; i++) {
-      this.members.push({ id: i, aboard: true, pos: { x: cockpit.x + 0.3 * (i % 2), y: (i - (n - 1) / 2) * 0.5 }, station: 'cockpit', task: null, holding: null });
+      this.members.push({ id: i, aboard: true, pos: { x: cockpit.x + 0.3 * (i % 2), y: (i - (n - 1) / 2) * 0.5 }, station: 'cockpit', task: null, holding: null, lead: null });
     }
   }
 
@@ -216,12 +232,13 @@ export class Crew {
     return this.lines.lines.find((l) => l.cleatId === cleatId);
   }
 
-  /** The cleat's line is made fast, or on its way ashore with a crew member. */
-  lineInUse(cleatId: string): boolean {
+  /** The cleat's line is made fast, carried by a crew member, or on its way ashore. */
+  lineInUse(cleatId: string, except?: CrewMember): boolean {
     if (this.lineAt(cleatId)) return true;
     return this.members.some((m) => {
+      if (m === except) return false;
       const t = m.task;
-      return m.holding === cleatId || (!!t && 'carry' in t && t.carry === cleatId) || (t?.kind === 'hook' && t.cleat === cleatId);
+      return m.holding === cleatId || m.lead === cleatId || (!!t && 'carry' in t && t.carry === cleatId) || (t?.kind === 'hook' && t.cleat === cleatId);
     });
   }
 
@@ -234,9 +251,12 @@ export class Crew {
     if (!m || !st) return fail('No such crew member or station.');
     if (m.task && m.task.kind !== 'deckWalk' && m.task.kind !== 'shoreWalk') return fail(`Crew ${id + 1} is busy.`);
     if (m.aboard) {
+      // Click their own cleat: pick up its line to carry along the deck, or put it down.
+      if (!m.task && m.station === stationId) return this.toggleLead(m, st);
       m.task = { kind: 'deckWalk', to: stationId };
       m.station = null;
-      return ok(`Crew ${id + 1} → ${st.label}.`);
+      const lead = m.lead ? this.station(m.lead) : undefined;
+      return ok(lead ? `Crew ${id + 1} → ${st.label}, leading the ${lead.label} line.` : `Crew ${id + 1} → ${st.label}.`);
     }
     // Ashore: step back aboard at that station if the gap allows.
     const sh = this.shoreFrom(s, st.pos);
@@ -251,6 +271,24 @@ export class Crew {
   }
 
   private pendingBoard = new Map<number, string>();
+
+  private toggleLead(m: CrewMember, st: Station): ActionResult {
+    if (m.lead) {
+      const was = this.station(m.lead)!;
+      m.lead = null;
+      return ok(`Crew ${m.id + 1} puts down the ${was.label} line.`);
+    }
+    if (st.id === 'cockpit') return fail('No cleat in the cockpit: send them to a bow, midships or stern cleat.');
+    if (this.lineInUse(st.id)) return fail(`The ${st.label} line is already out.`);
+    m.lead = st.id;
+    return ok(`Crew ${m.id + 1} picks up the ${st.label} line: send them along the deck to lead it from another station.`);
+  }
+
+  /** The deck cleat whose line a crew member would use: the one they carry, else the one they stand at. */
+  private lineSource(m: CrewMember): Station | undefined {
+    const id = m.lead ?? m.station;
+    return id && id !== 'cockpit' ? this.station(id) : undefined;
+  }
 
   /**
    * Use shore cleat `cleatIdx`: step ashore with the line from the crew's deck
@@ -269,16 +307,19 @@ export class Crew {
       return ok(m.task.carry ? `Crew ${id + 1} takes the line to the ${sc.kind}.` : `Crew ${id + 1} walks to the ${sc.kind}.`);
     }
     const st = m.station ? this.station(m.station) : undefined;
-    if (!st || st.id === 'cockpit') return fail(`Send crew ${id + 1} to a cleat first (bow, midships or stern).`);
-    if (this.lineInUse(st.id)) return fail(`The ${st.label} line is already out.`);
+    const src = this.lineSource(m);
+    if (!st || !src) return fail(`Send crew ${id + 1} to a cleat first (bow, midships or stern).`);
+    if (this.lineInUse(src.id, m)) return fail(`The ${src.label} line is already out.`);
     const p = boatPointWorld(s, st.pos);
-    if (dist(p, sc.pos) > avail) return fail(`Line too short: ${dist(p, sc.pos).toFixed(0)} m to that ${sc.kind}, ${avail.toFixed(0)} m of line.`);
+    const span = dist(boatPointWorld(s, src.pos), sc.pos);
+    if (span > avail) return fail(`Line too short: ${span.toFixed(0)} m from the ${src.label} cleat to that ${sc.kind}, ${avail.toFixed(0)} m of line.`);
 
     // Someone ashore within throwing range? Throw it to them.
     const catcher = this.members.find((c) => !c.aboard && !c.task && !c.holding && dist(c.pos, p) <= THROW_REACH);
     if (catcher) {
-      m.task = { kind: 'throw', left: THROW_TIME, carry: st.id, catcher: catcher.id, cleat: cleatIdx };
-      return ok(`Crew ${id + 1} throws the ${st.label} line to crew ${catcher.id + 1}.`);
+      m.task = { kind: 'throw', left: THROW_TIME, carry: src.id, from: { ...st.pos }, catcher: catcher.id, cleat: cleatIdx };
+      m.lead = null;
+      return ok(`Crew ${id + 1} throws the ${src.label} line to crew ${catcher.id + 1}.`);
     }
 
     const sh = this.shoreFrom(s, st.pos);
@@ -293,9 +334,34 @@ export class Crew {
     const sp = Math.hypot(v.x, v.y);
     if (sp > STEP_SPEED) return fail(`Too fast to step off safely: ${(sp / KNOT).toFixed(1)} kn at the ${st.label} (max ${(STEP_SPEED / KNOT).toFixed(1)} kn).`);
     if (dist(sh.landing, sc.pos) > MAX_SHORE_WALK) return fail('That one is too far along the pontoon.');
-    m.task = { kind: 'jump', left: JUMP_TIME, landing: sh.landing, carry: st.id, then: cleatIdx };
+    m.task = { kind: 'jump', left: JUMP_TIME, landing: sh.landing, carry: src.id, then: cleatIdx };
     m.station = null;
-    return ok(`Crew ${id + 1} steps ashore with the ${st.label} line.`);
+    m.lead = null;
+    return ok(`Crew ${id + 1} steps ashore with the ${src.label} line.`);
+  }
+
+  /** Throw a lasso over a pile with the line from the crew's cleat (or the line they carry). */
+  lassoPile(s: BoatState, id: number, pileIdx: number): ActionResult {
+    const m = this.members[id];
+    const pile = this.geo.piles[pileIdx];
+    if (!m || !pile) return fail('Nothing there.');
+    if (m.task) return fail(`Crew ${id + 1} is busy.`);
+    if (!m.aboard) return fail(`Crew ${id + 1} is ashore.`);
+    const st = m.station ? this.station(m.station) : undefined;
+    const src = this.lineSource(m);
+    if (!st || !src) return fail(`Send crew ${id + 1} to a cleat first (bow, midships or stern).`);
+    if (this.lineInUse(src.id, m)) return fail(`The ${src.label} line is already out.`);
+    const gap = dist(boatPointWorld(s, st.pos), pile.pos) - pile.radius;
+    if (gap > LASSO_REACH) return fail(`Pile out of reach: ${gap.toFixed(1)} m from the ${st.label} (lasso reaches ${LASSO_REACH} m).`);
+    const span = dist(boatPointWorld(s, src.pos), pile.pos);
+    const avail = lineLengthAvailable(this.cfg);
+    if (span > avail) return fail(`Line too short: ${span.toFixed(0)} m from the ${src.label} cleat, ${avail.toFixed(0)} m of line.`);
+    const v = boatPointVelocity(s, st.pos);
+    const sp = Math.hypot(v.x, v.y);
+    if (sp > LASSO_SPEED) return fail(`Too fast to lasso: ${(sp / KNOT).toFixed(1)} kn at the ${st.label} (max ${(LASSO_SPEED / KNOT).toFixed(1)} kn).`);
+    m.task = { kind: 'lasso', left: LASSO_TIME, pile: pileIdx, carry: src.id, from: { ...st.pos } };
+    m.lead = null;
+    return ok(`Crew ${id + 1} throws the ${src.label} line over the pile…`);
   }
 
   /** Pick up a mooring buoy with the boat hook from a bow cleat. */
@@ -391,8 +457,9 @@ export class Crew {
             m.task = null;
             const c = this.members[t.catcher]!;
             const st = this.station(t.carry)!;
-            if (c.aboard || c.task || dist(c.pos, boatPointWorld(s, st.pos)) > THROW_REACH) {
+            if (c.aboard || c.task || dist(c.pos, boatPointWorld(s, t.from)) > THROW_REACH) {
               this.say(`The ${st.label} line fell in the water: crew ${c.id + 1} was out of reach. Try again.`, 'warn');
+              this.recover(m, t.carry);
             } else {
               c.task = { kind: 'shoreWalk', to: this.geo.cleats[t.cleat]!.pos, carry: t.carry, then: t.cleat };
               this.say(`Crew ${c.id + 1} caught the ${st.label} line.`, 'info');
@@ -411,6 +478,25 @@ export class Crew {
           } else {
             addLine(this.lines, { cleatId: st.id, boatPoint: st.pos, anchor: { ...b }, anchorLabel: 'buoy', length: d + 0.5 });
             this.say(`Buoy picked up: line from the ${st.label} made fast.`, 'info');
+          }
+          break;
+        }
+        case 'lasso': {
+          t.left -= dt;
+          if (t.left > 0) break;
+          m.task = null;
+          const st = this.station(t.carry)!;
+          const pile = this.geo.piles[t.pile]!;
+          const gap = dist(boatPointWorld(s, t.from), pile.pos) - pile.radius;
+          const span = dist(boatPointWorld(s, st.pos), pile.pos);
+          if (gap > LASSO_REACH + 0.5 || span > lineLengthAvailable(this.cfg)) {
+            this.say(`Missed the pile: it was out of reach by the time the loop landed (${gap.toFixed(1)} m).`, 'warn');
+            this.recover(m, t.carry);
+          } else if (this.lineAt(t.carry)) {
+            this.recover(m, t.carry);
+          } else {
+            addLine(this.lines, { cleatId: t.carry, boatPoint: st.pos, anchor: { ...pile.pos }, anchorLabel: 'pile', length: span + MAKE_FAST_SLACK });
+            this.say(`${st.label[0]!.toUpperCase()}${st.label.slice(1)} line lassoed onto the pile.`, 'info');
           }
           break;
         }
@@ -446,6 +532,11 @@ export class Crew {
     }
     addLine(this.lines, { cleatId, boatPoint: st.pos, anchor: { ...sc.pos }, anchorLabel: sc.kind, length: span + MAKE_FAST_SLACK });
     this.say(`${st.label[0]!.toUpperCase()}${st.label.slice(1)} line made fast on the ${sc.kind}.`, 'info');
+  }
+
+  /** A throw failed: the crew member gathers the line back in (still carrying it if it was led from elsewhere). */
+  private recover(m: CrewMember, cleatId: string): void {
+    if (m.aboard && m.station !== cleatId && !this.lineInUse(cleatId, m)) m.lead = cleatId;
   }
 
   /** Move toward target; returns true on arrival. */

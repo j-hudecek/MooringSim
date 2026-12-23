@@ -284,7 +284,10 @@ export class App {
     const px = 1 / this.renderer.camera.zoom;
     // 1. A crew member.
     for (const m of crew.members) {
-      if (dist(crew.worldPos(s, m), p) <= hitRadius(0.5, px, 10)) return this.selectCrew(m.id);
+      if (dist(crew.worldPos(s, m), p) > hitRadius(0.5, px, 10)) continue;
+      // The selected hand standing at a cleat: pick up (or put down) its line to carry along the deck.
+      if (m.id === run.selected && m.aboard && !m.task && m.station && m.station !== 'cockpit') return this.act(crew.goToStation(s, m.id, m.station));
+      return this.selectCrew(m.id);
     }
     const sel = run.selected;
     if (sel !== null) {
@@ -298,7 +301,10 @@ export class App {
       // 3. A buoy.
       const bi = crew.geo.buoys.findIndex((b) => dist(b, p) <= hitRadius(1.2, px, 12));
       if (bi >= 0) return this.act(crew.hookBuoy(s, sel, bi));
-      // 4. A shore cleat or bollard.
+      // 4. A pile: lasso it.
+      const pi = crew.geo.piles.findIndex((q) => dist(q.pos, p) <= hitRadius(q.radius + 0.4, px, 10));
+      if (pi >= 0) return this.act(crew.lassoPile(s, sel, pi));
+      // 5. A shore cleat or bollard.
       let ci = -1, cd = hitRadius(0.8, px, 10);
       crew.geo.cleats.forEach((c, i) => {
         const d = dist(c.pos, p);
@@ -306,7 +312,7 @@ export class App {
       });
       if (ci >= 0) return this.act(crew.useShoreCleat(s, sel, ci));
     }
-    // 5. A line.
+    // 6. A line.
     for (const l of crew.lines.lines) {
       if (distToSegment(p, boatPointWorld(s, l.boatPoint), l.anchor) <= hitRadius(0.4, px, 8)) {
         run.selectedLine = l.id;
@@ -336,6 +342,12 @@ export class App {
     const s = run.world.boat;
     if (m.task) return `Crew ${m.id + 1} is busy.`;
     if (!m.aboard) return m.holding ? 'Click a shore cleat or bollard to make the line fast.' : 'Click a shore cleat to walk there, or a deck cleat to step back aboard.';
+    const lead = m.lead ? crew.station(m.lead) : undefined;
+    const piles = crew.geo.piles.length > 0 ? ', click a pile to lasso it (3 m, under 1.5 kn)' : '';
+    if (lead) {
+      const where = m.station ? `at the ${crew.station(m.station)!.label}` : 'on deck';
+      return `Carrying the ${lead.label} line ${where}: click a deck cleat to walk it there, a shore cleat to take it ashore${piles}. Click them again to put it down.`;
+    }
     if (!m.station || m.station === 'cockpit') return 'Click a deck cleat (bow, midships, stern) to send them there.';
     const st = crew.station(m.station)!;
     if (crew.lineInUse(st.id)) return `The ${st.label} line is out. Send them to another cleat.`;
@@ -343,7 +355,7 @@ export class App {
     if (buoyBerth && st.pos.x > 0.25 * crew.cfg.loa) return 'Bring the bow to the buoy and click it to hook it (2.2 m reach, under 1.2 kn).';
     const sh = crew.shoreFrom(s, st.pos);
     const gap = sh ? `${sh.gap.toFixed(1)} m` : 'no pontoon nearby';
-    return `Click a green-ringed shore cleat to take the line ashore. Gap from ${st.label}: ${gap} (max 1.2 m).`;
+    return `Click a green-ringed shore cleat to take the line ashore (gap from ${st.label}: ${gap}, max 1.2 m)${piles}. Click them again to pick up the line and carry it along the deck.`;
   }
 
   private reportContacts(run: Run): void {

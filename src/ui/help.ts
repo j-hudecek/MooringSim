@@ -22,6 +22,8 @@ const HTML = `
     <tr><td>click deck cleat</td><td>send them to the bow, midships or stern</td></tr>
     <tr><td>click shore cleat</td><td>step ashore with that line (gap ≤ 1.2 m, slow) or throw it to crew ashore</td></tr>
     <tr><td>click buoy</td><td>pick it up with the boat hook (crew at the bow, within 2.2 m)</td></tr>
+    <tr><td>click pile</td><td>lasso it with the line from their cleat (within 3 m, under 1.5 kn)</td></tr>
+    <tr><td>click selected crew</td><td>pick up (or put down) their cleat's line, then click another deck cleat to lead it from there: e.g. an aft spring taken ashore from the bow</td></tr>
     <tr><td>click a line</td><td>select it; hold <kbd>[</kbd> to haul in, <kbd>]</kbd> to ease, <kbd>Del</kbd> to let go</td></tr>
     <tr><th colspan="2">View</th></tr>
     <tr><td><kbd>V</kbd></td><td>camera: north-up / head-up (returns to follow after a pan)</td></tr>

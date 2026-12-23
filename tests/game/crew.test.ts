@@ -3,7 +3,7 @@ import { boats } from '../../src/boats';
 import { KNOT, vec } from '../../src/core/math';
 import type { MapData } from '../../src/core/types';
 import { createEnvironment } from '../../src/environment';
-import { Crew, HOOK_TIME, LinesObjective, SECURED_HOLD, shoreGeometry } from '../../src/game/crew';
+import { Crew, HOOK_TIME, LASSO_TIME, LinesObjective, SECURED_HOLD, shoreGeometry } from '../../src/game/crew';
 import { rect } from '../../src/maps/geometry';
 import { addLine, boatPointWorld, lineSpan } from '../../src/physics/lines';
 import { PHYSICS_DT, createWorld, initialBoatState, stepWorld } from '../../src/physics/world';
@@ -124,6 +124,66 @@ describe('crew', () => {
     run(HOOK_TIME + 0.2);
     expect(world.lines.lines[0]?.anchorLabel).toBe('buoy');
     expect(geo.buoys).toHaveLength(1);
+  });
+
+  /** Box berth: bows-in to the pontoon (bow ~0.6 m off it), piles either side of the stern. */
+  function boxMap(): MapData {
+    return { ...testMap(), piles: [{ pos: vec(-2.2, -9), radius: 0.3 }, { pos: vec(2.2, -9), radius: 0.3 }], berths: [], targetBerthId: undefined };
+  }
+  const boxPos = vec(0, -0.6 - cfg.loa / 2);
+
+  it('carries the stern line forward along the deck and takes it ashore from the bow (aft spring)', () => {
+    const { world, geo, crew, run } = setup(boxMap(), boxPos, Math.PI / 2);
+    const m = crew.members[0]!;
+    m.station = 'sternP';
+    m.pos = { ...cfg.cleats.find((c) => c.id === 'sternP')!.pos };
+    const target = nearestCleat(geo, vec(-1, 0));
+    // From the stern the pontoon is far out of reach.
+    expect(crew.useShoreCleat(world.boat, 0, target).ok).toBe(false);
+    expect(crew.goToStation(world.boat, 0, 'sternP').ok).toBe(true); // pick up the line
+    expect(m.lead).toBe('sternP');
+    expect(crew.lineInUse('sternP')).toBe(true);
+    crew.goToStation(world.boat, 0, 'bowP');
+    run(15);
+    expect(m.station).toBe('bowP');
+    expect(m.lead).toBe('sternP');
+    expect(crew.useShoreCleat(world.boat, 0, target).ok).toBe(true);
+    run(10);
+    expect(m.aboard).toBe(false);
+    expect(world.lines.lines.map((l) => [l.cleatId, l.anchorLabel])).toEqual([['sternP', 'cleat']]);
+    expect(world.lines.lines[0]!.boatPoint.x).toBeLessThan(0); // counts as the aft line
+  });
+
+  it('puts a carried line down by clicking their own cleat again', () => {
+    const { world, crew } = setup(boxMap(), boxPos, Math.PI / 2);
+    const m = crew.members[0]!;
+    m.station = 'sternP';
+    crew.goToStation(world.boat, 0, 'sternP');
+    expect(crew.goToStation(world.boat, 0, 'sternP').ok).toBe(true);
+    expect(m.lead).toBe(null);
+    expect(crew.lineInUse('sternP')).toBe(false);
+  });
+
+  it('lassoes a pile from the stern when slow and close', () => {
+    const { world, crew, run } = setup(boxMap(), boxPos, Math.PI / 2);
+    const m = crew.members[0]!;
+    m.station = 'sternP'; // port side faces west, towards the pile at x = -2.2
+    m.pos = { ...cfg.cleats.find((c) => c.id === 'sternP')!.pos };
+    expect(crew.lassoPile(world.boat, 0, 1).ok).toBe(false); // the east pile is beyond 3 m from the port quarter
+    expect(crew.lassoPile(world.boat, 0, 0).ok).toBe(true);
+    run(LASSO_TIME + 0.2);
+    expect(world.lines.lines.map((l) => [l.cleatId, l.anchorLabel])).toEqual([['sternP', 'pile']]);
+  });
+
+  it('refuses to lasso a pile at speed', () => {
+    const { world, crew } = setup(boxMap(), boxPos, Math.PI / 2);
+    world.boat.u = 2.5 * KNOT;
+    const m = crew.members[0]!;
+    m.station = 'sternP';
+    m.pos = { ...cfg.cleats.find((c) => c.id === 'sternP')!.pos };
+    const r = crew.lassoPile(world.boat, 0, 0);
+    expect(r.ok).toBe(false);
+    expect(r.text).toMatch(/fast/);
   });
 
   /** Bow and stern lines from the port cleats to the pontoon, `slack` m longer than the span. */

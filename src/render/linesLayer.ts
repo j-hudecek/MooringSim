@@ -4,7 +4,7 @@
 import type { Vec2 } from '../core/math';
 import type { BoatState } from '../core/types';
 import type { Crew, CrewMember } from '../game/crew';
-import { HOOK_REACH, lineLengthAvailable } from '../game/crew';
+import { HOOK_REACH, LASSO_REACH, lineLengthAvailable } from '../game/crew';
 import type { MooringLine } from '../physics/lines';
 import { boatPointWorld, lineBreakingLoad, lineSpan } from '../physics/lines';
 import type { Camera } from './camera';
@@ -24,6 +24,7 @@ export const hitRadius = (m: number, px: number, minPx = 12): number => Math.max
 export function carrying(m: CrewMember): string | null {
   const t = m.task;
   if (m.holding) return m.holding;
+  if (m.lead) return m.lead;
   if (t && 'carry' in t && t.carry && (t.kind === 'shoreWalk' || t.kind === 'makeFast')) return t.carry;
   return null;
 }
@@ -33,12 +34,29 @@ export function drawLinesWorld(ctx: CanvasRenderingContext2D, s: BoatState, v: L
   const cfg = crew.cfg;
   const sel = v.selected !== null ? crew.members[v.selected] : undefined;
   const selStation = sel?.aboard && sel.station ? crew.station(sel.station) : undefined;
-  const reachFrom = selStation && selStation.id !== 'cockpit' ? boatPointWorld(s, selStation.pos) : null;
+  const standAt = selStation ? boatPointWorld(s, selStation.pos) : null;
+  const reachFrom = selStation && selStation.id !== 'cockpit' ? standAt : null;
+  // Where the line would be led from: the cleat whose line they carry, else their own.
+  const leadSt = sel?.aboard && sel.lead ? crew.station(sel.lead) : undefined;
+  const lineFrom = leadSt ? boatPointWorld(s, leadSt.pos) : reachFrom;
   const avail = lineLengthAvailable(cfg);
+
+  // Piles within lasso reach of a selected crew member on deck.
+  if (standAt && lineFrom) {
+    for (const q of crew.geo.piles) {
+      const gap = Math.hypot(q.pos.x - standAt.x, q.pos.y - standAt.y) - q.radius;
+      if (gap > 3 * LASSO_REACH) continue;
+      ctx.strokeStyle = gap <= LASSO_REACH ? 'rgba(6,214,160,0.95)' : 'rgba(255,255,255,0.4)';
+      ctx.lineWidth = 1.5 * px;
+      ctx.beginPath();
+      ctx.arc(q.pos.x, q.pos.y, q.radius + Math.max(0.15, 3 * px), 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  }
 
   // Shore cleats / bollards.
   for (const c of crew.geo.cleats) {
-    const inReach = reachFrom && Math.hypot(c.pos.x - reachFrom.x, c.pos.y - reachFrom.y) <= avail;
+    const inReach = lineFrom && Math.hypot(c.pos.x - lineFrom.x, c.pos.y - lineFrom.y) <= avail;
     const r = Math.max(c.kind === 'bollard' ? 0.28 : 0.16, (c.kind === 'bollard' ? 3 : 2.2) * px);
     ctx.fillStyle = c.kind === 'bollard' ? '#2b2b2b' : '#4a4a4a';
     ctx.beginPath();
@@ -72,13 +90,13 @@ export function drawLinesWorld(ctx: CanvasRenderingContext2D, s: BoatState, v: L
   // Mooring lines.
   for (const l of crew.lines.lines) drawLine(ctx, s, l, lineBreakingLoad(cfg), px, l.id === v.selectedLine);
 
-  // Lines in hand ashore: a loose bight from the deck cleat to the crew member.
+  // Lines in hand (ashore, or carried along the deck): a loose bight from the deck cleat to the crew member.
   for (const m of crew.members) {
     const c = carrying(m);
-    if (m.aboard || !c) continue;
+    if (!c) continue;
     const st = crew.station(c);
     if (!st) continue;
-    drawRope(ctx, boatPointWorld(s, st.pos), m.pos, 1.2, 'rgba(240,240,220,0.75)', 1.6 * px, true, px);
+    drawRope(ctx, boatPointWorld(s, st.pos), crew.worldPos(s, m), m.aboard ? 0.4 : 1.2, 'rgba(240,240,220,0.75)', 1.6 * px, true, px);
   }
 
   // Deck cleats and stations.
